@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Sheba-Care – Sadman (F02 Catalog, Saved Medicines)",
+    "name": "Sheba-Care – Sadman (F02 Catalog, Saved Medicines, F05 Pickup Ordering)",
     "description": "Run the backend with PORT=9230 in backend/.env. Every POST sends Content-Type: application/json and X-Sheba-Request: 1 (required by the API's request protection). Sign in first: Postman keeps the session cookie for later requests. Run the Admin folder while signed in as the administrator, then the patient requests after signing in as a patient.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
@@ -36,6 +36,42 @@
     {
       "key": "revision",
       "value": "1"
+    },
+    {
+      "key": "pharmacyEmail",
+      "value": "pharmacy-demo@example.test"
+    },
+    {
+      "key": "pharmacyPassword",
+      "value": "pharmacy-password-123"
+    },
+    {
+      "key": "pharmacyId",
+      "value": ""
+    },
+    {
+      "key": "cartProductId",
+      "value": ""
+    },
+    {
+      "key": "pickupAt",
+      "value": ""
+    },
+    {
+      "key": "settingsRevision",
+      "value": "0"
+    },
+    {
+      "key": "checkoutId",
+      "value": ""
+    },
+    {
+      "key": "confirmedPrices",
+      "value": "{}"
+    },
+    {
+      "key": "orderReference",
+      "value": ""
     }
   ],
   "item": [
@@ -756,6 +792,647 @@
             },
             "description": "Removes it from the saved list."
           }
+        }
+      ]
+    },
+    {
+      "name": "F05 – Pharmacy Discovery, Cart & Pickup Ordering",
+      "description": "Run the Pharmacy folder signed in as the demo pharmacy, then the Patient folders signed in as the patient.",
+      "item": [
+        {
+          "name": "Pharmacy operator (sign in as pharmacy first)",
+          "item": [
+            {
+              "name": "Sign in as demo pharmacy",
+              "event": [],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{pharmacyEmail}}\",\n  \"password\": \"{{pharmacyPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Approved demo pharmacy (Demo Care Pharmacy)."
+              }
+            },
+            {
+              "name": "Get pickup settings",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "pm.collectionVariables.set(\"settingsRevision\", j.settings.revision);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/pharmacy-pickup/settings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pharmacy-pickup",
+                    "settings"
+                  ]
+                },
+                "description": "Area, address, lead time, weekly hours, pickup windows, closures and whether the pharmacy is taking orders."
+              }
+            },
+            {
+              "name": "Save pickup settings",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 200) pm.collectionVariables.set(\"settingsRevision\", pm.response.json().revision);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": {{settingsRevision}},\n  \"area\": \"Mohakhali\",\n  \"address\": \"House 12, Road 5, Mohakhali, Dhaka\",\n  \"leadTimeMinutes\": 30,\n  \"week\": [\n    {\n      \"day\": 0,\n      \"open\": {\n        \"start\": \"08:00\",\n        \"end\": \"23:00\"\n      },\n      \"pickup\": [\n        {\n          \"start\": \"08:30\",\n          \"end\": \"22:30\"\n        }\n      ]\n    },\n    {\n      \"day\": 1,\n      \"open\": {\n        \"start\": \"08:00\",\n        \"end\": \"23:00\"\n      },\n      \"pickup\": [\n        {\n          \"start\": \"08:30\",\n          \"end\": \"22:30\"\n        }\n      ]\n    },\n    {\n      \"day\": 2,\n      \"open\": {\n        \"start\": \"08:00\",\n        \"end\": \"23:00\"\n      },\n      \"pickup\": [\n        {\n          \"start\": \"08:30\",\n          \"end\": \"22:30\"\n        }\n      ]\n    },\n    {\n      \"day\": 3,\n      \"open\": {\n        \"start\": \"08:00\",\n        \"end\": \"23:00\"\n      },\n      \"pickup\": [\n        {\n          \"start\": \"08:30\",\n          \"end\": \"22:30\"\n        }\n      ]\n    },\n    {\n      \"day\": 4,\n      \"open\": {\n        \"start\": \"08:00\",\n        \"end\": \"23:00\"\n      },\n      \"pickup\": [\n        {\n          \"start\": \"08:30\",\n          \"end\": \"22:30\"\n        }\n      ]\n    },\n    {\n      \"day\": 5,\n      \"open\": null,\n      \"pickup\": []\n    },\n    {\n      \"day\": 6,\n      \"open\": {\n        \"start\": \"08:00\",\n        \"end\": \"23:00\"\n      },\n      \"pickup\": [\n        {\n          \"start\": \"08:30\",\n          \"end\": \"22:30\"\n        }\n      ]\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/pharmacy-pickup/settings",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pharmacy-pickup",
+                    "settings"
+                  ]
+                },
+                "description": "Validates the week (pickup windows inside opening hours, no overlaps, 30+ minutes). Needs the current revision; a stale one returns 409."
+              }
+            },
+            {
+              "name": "Add temporary closure",
+              "event": [],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"from\": \"2026-12-20T09:00:00+06:00\",\n  \"to\": \"2026-12-20T14:00:00+06:00\",\n  \"reason\": \"Quarterly stock count\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/pharmacy-pickup/closures",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pharmacy-pickup",
+                    "closures"
+                  ]
+                },
+                "description": "Pickup times during the closure disappear for patients."
+              }
+            },
+            {
+              "name": "Incoming pickup orders",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/pharmacy-pickup/orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pharmacy-pickup",
+                    "orders"
+                  ]
+                },
+                "description": "Read-only list of pending orders for this pharmacy."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Patient: discover pharmacies (no sign-in needed)",
+          "item": [
+            {
+              "name": "Find pharmacies",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "if (j.pharmacies.length) pm.collectionVariables.set(\"pharmacyId\", j.pharmacies[0].id);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/pharmacies?area=Mohakhali",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pharmacies"
+                  ],
+                  "query": [
+                    {
+                      "key": "area",
+                      "value": "Mohakhali"
+                    },
+                    {
+                      "key": "q",
+                      "value": "",
+                      "disabled": true
+                    }
+                  ]
+                },
+                "description": "Verified pharmacies that publish pickup windows, filtered by area and name/address."
+              }
+            },
+            {
+              "name": "Pharmacy details",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "if (j.pickupSlots && j.pickupSlots.length) pm.collectionVariables.set(\"pickupAt\", j.pickupSlots[0]);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/pharmacies/{{pharmacyId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pharmacies",
+                    "{{pharmacyId}}"
+                  ]
+                },
+                "description": "Location, open now, weekly hours, pickup windows, lead time, upcoming closures and available pickup slots."
+              }
+            },
+            {
+              "name": "Pharmacy medicines",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "if (j.offers.length) pm.collectionVariables.set(\"cartProductId\", j.offers[0].productId);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/pharmacies/{{pharmacyId}}/offers",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pharmacies",
+                    "{{pharmacyId}}",
+                    "offers"
+                  ]
+                },
+                "description": "Medicines this pharmacy lists, with live price and sellable quantity (from F01 inventory)."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Patient: cart and checkout (sign in as patient first)",
+          "item": [
+            {
+              "name": "Sign in as patient",
+              "event": [],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{patientEmail}}\",\n  \"password\": \"{{patientPassword}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/auth/login",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                },
+                "description": "Patient session."
+              }
+            },
+            {
+              "name": "Add to cart",
+              "event": [],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"pharmacyId\": \"{{pharmacyId}}\",\n  \"productId\": \"{{cartProductId}}\",\n  \"quantity\": 2\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/cart/items",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "cart",
+                    "items"
+                  ]
+                },
+                "description": "Adds an eligible offer. More than the available stock returns 422; a different pharmacy returns 409 unless \"replaceCart\": true."
+              }
+            },
+            {
+              "name": "View cart",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const j = pm.response.json();",
+                      "pm.collectionVariables.set(\"confirmedPrices\", JSON.stringify(Object.fromEntries(j.lines.map(l => [l.productId, l.unitPricePoisha]))));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/cart",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "cart"
+                  ]
+                },
+                "description": "Live prices, stock status, price-change flags, pickup slots and whether the cart is ready."
+              }
+            },
+            {
+              "name": "Change quantity",
+              "event": [],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"quantity\": 3\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/cart/items/{{cartProductId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "cart",
+                    "items",
+                    "{{cartProductId}}"
+                  ]
+                },
+                "description": "Sets the quantity (1–100), checked against available stock."
+              }
+            },
+            {
+              "name": "Choose pickup time",
+              "event": [],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"pickupAt\": \"{{pickupAt}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/cart/pickup-time",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "cart",
+                    "pickup-time"
+                  ]
+                },
+                "description": "Must be one of the listed slots; anything else returns 422."
+              }
+            },
+            {
+              "name": "Checkout",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 201 || (pm.response.code === 200 && pm.response.json().order)) pm.collectionVariables.set(\"orderReference\", pm.response.json().order.reference);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (!pm.collectionVariables.get(\"checkoutId\") || pm.collectionVariables.get(\"orderReference\")) { pm.collectionVariables.set(\"checkoutId\", pm.variables.replaceIn(\"{{$guid}}\")); pm.collectionVariables.set(\"orderReference\", \"\"); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"checkoutId\": \"{{checkoutId}}\",\n  \"confirmedPrices\": {{confirmedPrices}}\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/cart/checkout",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "cart",
+                    "checkout"
+                  ]
+                },
+                "description": "Rechecks pharmacy, pickup time, stock and prices. Price changes return 409 for confirmation (run View cart, then Checkout again). Success: 201 with a pending order and reference. Repeating the same checkoutId returns the same order."
+              }
+            },
+            {
+              "name": "Remove from cart",
+              "event": [],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/cart/items/{{cartProductId}}/remove",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "cart",
+                    "items",
+                    "{{cartProductId}}",
+                    "remove"
+                  ]
+                },
+                "description": "Removes one medicine."
+              }
+            },
+            {
+              "name": "Empty cart",
+              "event": [],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/cart/clear",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "cart",
+                    "clear"
+                  ]
+                },
+                "description": "Removes everything and the pickup time."
+              }
+            }
+          ]
+        },
+        {
+          "name": "Patient: orders",
+          "item": [
+            {
+              "name": "My pickup orders",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/pickup-orders",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pickup-orders"
+                  ]
+                },
+                "description": "Newest first, with the price snapshot taken at checkout."
+              }
+            },
+            {
+              "name": "Order by reference",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/pickup-orders/{{orderReference}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "pickup-orders",
+                    "{{orderReference}}"
+                  ]
+                },
+                "description": "One order, for example SC-9FFPN39X."
+              }
+            }
+          ]
         }
       ]
     }

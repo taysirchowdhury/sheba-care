@@ -8,7 +8,7 @@
     "start": "node --env-file-if-exists=.env dist/server.js",
     "db:check": "node --env-file-if-exists=.env src/database-task.ts check",
     "demo:f01": "node --env-file-if-exists=.env src/database-task.ts demo",
-    "test": "node --test src/stock.test.ts src/catalog.test.ts",
+    "test": "node --test src/stock.test.ts src/catalog.test.ts src/pickup.test.ts",
     "test:db": "node --test src/inventory.integration.test.ts",
     "build": "tsc",
     "admin:create": "node --env-file-if-exists=.env src/admin-task.ts",

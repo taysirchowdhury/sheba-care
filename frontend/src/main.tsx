@@ -6,6 +6,7 @@ import { MedicineOffers } from './MedicineOffers';
 import { InventoryWorkspace } from './InventoryWorkspace';
 import { MedicineCatalog, MedicineDetails } from './MedicineCatalog';
 import { CatalogAdmin } from './CatalogAdmin';
+import { CartPage, MyOrders, PharmacyFinder, PharmacyPage } from './PickupPages';
 import { portalHome, useResource, type Account, type Role } from './client';
 import './styles.css';
 
@@ -39,22 +40,26 @@ const path = window.location.pathname.replace(/\/+$/, '') || '/';
 const entrance = Object.entries(portalHome).find(([role, home]) => role !== 'patient' && path === home)?.[0] as Role | undefined;
 const applicant = path === '/home/doctor/apply' ? 'doctor' : path === '/home/pharmacy/apply' ? 'pharmacy' : undefined;
 const pharmacyView = path === '/home/pharmacy/history' ? 'history'
-  : path === '/home/pharmacy/offers' ? 'offers' : undefined;
+  : path === '/home/pharmacy/offers' ? 'offers' : path === '/home/pharmacy/pickup' ? 'pickup' : undefined;
 // F02 catalog pages: public search and details, and the administrator catalog workspace.
 const medicineId = path.match(/^\/medicines\/([a-zA-Z0-9-]{1,100})$/)?.[1];
 const adminCatalog = path === '/home/admin/catalog';
+// F05 pickup pages: public pharmacy discovery, and the patient's cart and orders.
+const pharmacyId = path.match(/^\/pharmacies\/([a-zA-Z0-9-]{1,100})$/)?.[1];
+const patientPickup = path === '/cart' || path === '/orders';
 const knownPage = ['/', '/signup', '/login', '/home', '/medicine-offers', '/medicines'].includes(path) || entrance || applicant || pharmacyView ||
-  medicineId || adminCatalog;
+  medicineId || adminCatalog || pharmacyId || patientPickup || path === '/pharmacies';
 
 function App() {
   const { data, error, loading, refresh } = useResource<{ account: Account | null }>('/auth/session', true);
   const account = data?.account ?? null;
   const home = account ? portalHome[account.role] : '/';
   const wrongPortal = account && (entrance && entrance !== account.role || path === '/home' && account.role !== 'patient' ||
-    pharmacyView && account.role !== 'pharmacy' || adminCatalog && account.role !== 'admin');
+    pharmacyView && account.role !== 'pharmacy' || adminCatalog && account.role !== 'admin' ||
+    patientPickup && account.role !== 'patient');
   const target = data && (account && (path === '/' || path === '/login' || path === '/signup' || applicant || wrongPortal)
     ? home : !account && path === '/home' ? '/login' : !account && pharmacyView ? portalHome.pharmacy
-    : !account && adminCatalog ? portalHome.admin : null);
+    : !account && adminCatalog ? portalHome.admin : !account && patientPickup ? '/login' : null);
 
   useEffect(() => {
     if (target) window.location.replace(target);
@@ -67,7 +72,9 @@ function App() {
 
   const pharmacyWorkspace = account?.role === 'pharmacy' && account.provider?.status === 'approved' &&
     (entrance === 'pharmacy' || pharmacyView);
-  const title = path === '/medicines' || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
+  const title = path === '/pharmacies' ? 'Pharmacies' : path === '/cart' ? 'Cart' : path === '/orders' ? 'My orders'
+    : pharmacyView === 'pickup' ? 'Pickup settings'
+    : path === '/medicines' || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
     : entrance === 'pharmacy' && pharmacyWorkspace ? 'Inventory'
     : entrance === 'admin' ? 'Provider applications'
     : path === '/home' ? 'My account'
@@ -80,6 +87,7 @@ function App() {
 
   const content = path === '/medicine-offers' ? <MedicineOffers />
     : path === '/medicines' ? <MedicineCatalog />
+    : path === '/pharmacies' ? <PharmacyFinder />
     : target || loading && !data
     ? <main id="main-content" className="content-narrow"><p role="status">Loading…</p></main>
     : error ? <main id="main-content" className="content-narrow">
@@ -90,6 +98,9 @@ function App() {
     : path === '/login' || entrance && !account ? <AccountsPage mode="login" role={entrance} />
     : path === '/home' && account ? <PatientHome account={account} />
     : medicineId ? <MedicineDetails id={medicineId} account={account} />
+    : pharmacyId ? <PharmacyPage id={pharmacyId} account={account} />
+    : path === '/cart' && account ? <CartPage />
+    : path === '/orders' && account ? <MyOrders />
     : adminCatalog && account ? <CatalogAdmin />
     : entrance === 'admin' && account ? <AdminReview />
     : (entrance || pharmacyView) && account ? <ProviderHome account={account} refresh={refresh} />
@@ -101,6 +112,9 @@ function App() {
         <a className="brand" href={home}><img src="/sheba-mark.svg" alt="" width="37" height="37" /><span>Sheba-Care</span></a>
         <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" aria-label="Main navigation">
           <a href="/medicines" aria-current={path === '/medicines' || medicineId ? 'page' : undefined}>Medicine catalog</a>
+          <a href="/pharmacies" aria-current={path === '/pharmacies' || pharmacyId ? 'page' : undefined}>Pharmacies</a>
+          {account?.role === 'patient' && <a href="/cart" aria-current={path === '/cart' ? 'page' : undefined}>Cart</a>}
+          {account?.role === 'patient' && <a href="/orders" aria-current={path === '/orders' ? 'page' : undefined}>My orders</a>}
           <a href="/medicine-offers" aria-current={path === '/medicine-offers' ? 'page' : undefined}>Medicine offers</a>
           {data && !target && (account
             ? <a href={home} aria-current={path === home ? 'page' : undefined}>{account.role === 'patient' ? 'My account' : 'My workspace'}</a>

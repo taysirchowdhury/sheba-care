@@ -1,0 +1,349 @@
+import { useEffect, useState } from 'react';
+import { io } from 'socket.io-client';
+import { messageFor, request, RequestError, useResource, type Account } from './client';
+import { taka } from './inventory-view';
+
+// F05: patient pharmacy discovery, cart, pickup time, checkout and orders.
+
+type Hours = { start: string; end: string } | null;
+interface PharmacySummary {
+  id: string; name: string; area: string; address: string; openNow: boolean; todayHours: Hours;
+  closedFor: { reason: string; until: string } | null; nextPickupAt: string | null;
+}
+interface PharmacyDetail extends PharmacySummary {
+  leadTimeMinutes: number;
+  week: { day: number; open: Hours; pickup: { start: string; end: string }[] }[];
+  closures: { from: string; to: string; reason: string }[];
+  pickupSlots: string[];
+}
+interface PharmacyOffer {
+  productId: string; brand: string; generic: string; strength: string; form: string; packageLabel: string; sellingUnit: string;
+  pricePoisha: number; available: number; updatedAt: string;
+}
+interface CartLine {
+  productId: string; quantity: number; seenPricePoisha: number; unitPricePoisha: number | null; available: number;
+  status: 'ok' | 'unavailable' | 'insufficient'; priceChanged: boolean; lineTotalPoisha: number;
+  product?: { brand: string; generic: string; strength: string; form: string; packageLabel: string; sellingUnit: string };
+}
+interface CartView {
+  pharmacy: PharmacySummary | null; pharmacyAvailable: boolean; lines: CartLine[]; totalPoisha: number;
+  pickupAt: string | null; pickupValid: boolean; pickupSlots: string[]; ready: boolean;
+}
+interface OrderLine { productId: string; brand: string; strength: string; form: string; packageLabel: string; sellingUnit: string; quantity: number; unitPricePoisha: number; lineTotalPoisha: number }
+export interface PickupOrder {
+  reference: string; patientName: string; pharmacyName: string; pharmacyAddress: string; items: OrderLine[];
+  totalPoisha: number; pickupAt: string; status: string; paymentMethod: string; createdAt: string;
+}
+
+const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const dhaka = { timeZone: 'Asia/Dhaka' } as const;
+export const pickupTime = new Intl.DateTimeFormat('en-GB', { ...dhaka, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+const slotDay = new Intl.DateTimeFormat('en-GB', { ...dhaka, weekday: 'long', day: 'numeric', month: 'short' });
+const slotClock = new Intl.DateTimeFormat('en-GB', { ...dhaka, hour: 'numeric', minute: '2-digit' });
+const hoursText = (hours: Hours) => hours ? `${hours.start}–${hours.end}` : 'Closed';
+
+/** Refreshes when inventory or prices change (F01's live stream), so stock and prices stay current. */
+function useLiveRefresh(refresh: () => void) {
+  useEffect(() => {
+    const socket = io();
+    socket.on('medicine-offers:changed', refresh);
+    return () => { socket.disconnect(); };
+  }, [refresh]);
+}
+
+function OpenBadge({ pharmacy }: { pharmacy: PharmacySummary }) {
+  return pharmacy.closedFor ? <span className="stock-badge stock-out">Temporarily closed</span>
+    : <span className={`stock-badge stock-${pharmacy.openNow ? 'in' : 'low'}`}>{pharmacy.openNow ? 'Open now' : 'Closed now'}</span>;
+}
+
+export function PharmacyFinder() {
+  const [area, setArea] = useState('');
+  const [search, setSearch] = useState('');
+  const query = new URLSearchParams({ ...(area && { area }), ...(search.trim() && { q: search.trim() }) });
+  const { data, loading, error, refresh } = useResource<{ areas: string[]; pharmacies: PharmacySummary[] }>(`/pharmacies?${query}`);
+
+  return <main id="main-content" className="offers-page">
+    <div className="page-heading">
+      <div><h1>Pharmacies for pickup</h1><p>Find a verified pharmacy in your area, check its hours and order medicines to collect.</p></div>
+      <a className="button secondary" href="/cart">View cart</a>
+    </div>
+    <section className="inventory-panel">
+      <div className="inventory-toolbar catalog-filters">
+        <label>Area<select value={area} onChange={event => setArea(event.target.value)}>
+          <option value="">All areas</option>
+          {data?.areas.map(value => <option key={value}>{value}</option>)}
+        </select></label>
+        <label className="catalog-search">Pharmacy name or address
+          <input type="search" value={search} onChange={event => setSearch(event.target.value)} maxLength={60} placeholder="e.g. Road 5" />
+        </label>
+      </div>
+      {error ? <p className="panel-message" role="alert">{error} <button className="text-link ml-2" onClick={refresh}>Try again</button></p>
+        : loading && !data ? <p className="panel-message" role="status">Loading pharmacies…</p>
+        : !data?.pharmacies.length ? <p className="panel-message">No pharmacies are taking pickup orders{area ? ' in this area' : ''} yet.</p>
+        : <ul className="public-offer-grid">
+          {data.pharmacies.map(pharmacy => <li key={pharmacy.id} className="public-offer">
+            <h3><a className="text-link" href={`/pharmacies/${pharmacy.id}`}>{pharmacy.name}</a></h3>
+            <p>{pharmacy.address}</p>
+            <div className="offer-availability"><OpenBadge pharmacy={pharmacy} /><span>{pharmacy.area}</span></div>
+            <dl className="catalog-facts">
+              <div><dt>Today</dt><dd>{hoursText(pharmacy.todayHours)}</dd></div>
+              <div><dt>Pickup</dt><dd>{pharmacy.nextPickupAt ? `from ${pickupTime.format(new Date(pharmacy.nextPickupAt))}` : 'No times this week'}</dd></div>
+            </dl>
+          </li>)}
+        </ul>}
+    </section>
+  </main>;
+}
+
+function AddToCart({ pharmacyId, offer, account }: { pharmacyId: string; offer: PharmacyOffer; account: Account | null }) {
+  const [quantity, setQuantity] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [replace, setReplace] = useState(false);
+
+  if (account?.role !== 'patient') return account ? null : <a className="text-link" href="/login">Sign in to order</a>;
+  if (!offer.available) return <span className="stock-badge stock-out">Out of stock</span>;
+
+  async function add(replaceCart = false) {
+    setBusy(true);
+    setMessage('');
+    try {
+      await request('/cart/items', { body: { pharmacyId, productId: offer.productId, quantity, ...(replaceCart && { replaceCart }) } });
+      setReplace(false);
+      setMessage('Added to cart.');
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 409) setReplace(true);
+      setMessage(messageFor(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="add-to-cart">
+    <label className="sr-only" htmlFor={`qty-${offer.productId}`}>Quantity</label>
+    <input id={`qty-${offer.productId}`} type="number" min={1} max={Math.min(100, offer.available)} value={quantity}
+      onChange={event => setQuantity(Math.max(1, Math.min(100, Number(event.target.value) || 1)))} />
+    <button className="button small" disabled={busy} onClick={() => add()}>{busy ? 'Adding…' : 'Add to cart'}</button>
+    {message && <p className={replace ? 'form-message' : 'field-hint'} role="status">{message}</p>}
+    {replace && <button className="button secondary small" disabled={busy} onClick={() => add(true)}>Empty cart and add from this pharmacy</button>}
+  </div>;
+}
+
+export function PharmacyPage({ id, account }: { id: string; account: Account | null }) {
+  const details = useResource<PharmacyDetail>(`/pharmacies/${encodeURIComponent(id)}`);
+  const offers = useResource<{ offers: PharmacyOffer[] }>(`/pharmacies/${encodeURIComponent(id)}/offers`);
+  const [search, setSearch] = useState('');
+  useLiveRefresh(offers.refresh);
+  const pharmacy = details.data;
+  useEffect(() => { if (pharmacy) document.title = `${pharmacy.name} · Sheba-Care`; }, [pharmacy]);
+
+  if (details.loading && !pharmacy) return <main id="main-content" className="content-narrow"><p role="status">Loading…</p></main>;
+  if (details.error || !pharmacy) return <main id="main-content" className="content-narrow">
+    <h1>Pharmacy unavailable</h1><p role="alert">{details.error}</p><a className="button mt-6" href="/pharmacies">All pharmacies</a>
+  </main>;
+
+  const term = search.trim().toLowerCase();
+  const shown = offers.data?.offers.filter(offer =>
+    `${offer.brand} ${offer.generic} ${offer.strength} ${offer.form}`.toLowerCase().includes(term)) ?? [];
+  return <main id="main-content" className="offers-page">
+    <a className="text-link" href="/pharmacies">← All pharmacies</a>
+    <div className="page-heading mt-4">
+      <div><p className="eyebrow">{pharmacy.area}</p><h1>{pharmacy.name}</h1><p>{pharmacy.address}</p></div>
+      {account?.role === 'patient' && <a className="button" href="/cart">Go to cart</a>}
+    </div>
+    <div className="pickup-info">
+      <section className="listing-card" aria-labelledby="hours-heading">
+        <div className="page-heading"><h2 id="hours-heading">Opening hours</h2><OpenBadge pharmacy={pharmacy} /></div>
+        <table className="hours-table"><tbody>{pharmacy.week.map(day => <tr key={day.day}>
+          <th scope="row">{dayNames[day.day]}</th><td>{hoursText(day.open)}</td>
+          <td>{day.pickup.length ? `Pickup ${day.pickup.map(window => `${window.start}–${window.end}`).join(', ')}` : 'No pickup'}</td>
+        </tr>)}</tbody></table>
+        <p>Orders need at least {pharmacy.leadTimeMinutes} minutes to prepare.
+          {pharmacy.nextPickupAt && ` Next pickup: ${pickupTime.format(new Date(pharmacy.nextPickupAt))}.`}</p>
+      </section>
+      {pharmacy.closures.length > 0 && <section className="listing-card" aria-labelledby="closures-heading">
+        <h2 id="closures-heading">Temporary closures</h2>
+        <ul className="closure-list">{pharmacy.closures.map(closure => <li key={closure.from}>
+          <strong>{pickupTime.format(new Date(closure.from))} – {pickupTime.format(new Date(closure.to))}</strong><span>{closure.reason}</span>
+        </li>)}</ul>
+      </section>}
+    </div>
+    <section className="inventory-panel mt-6" aria-labelledby="pharmacy-offers">
+      <div className="inventory-panel-title"><h2 id="pharmacy-offers">Medicines for pickup</h2></div>
+      <div className="inventory-toolbar">
+        <input type="search" aria-label="Search this pharmacy" placeholder="Search medicine, generic name or strength…" value={search} onChange={event => setSearch(event.target.value)} />
+      </div>
+      {offers.error ? <p className="panel-message" role="alert">{offers.error}</p>
+        : offers.loading && !offers.data ? <p className="panel-message" role="status">Loading medicines…</p>
+        : !shown.length ? <p className="panel-message">{search ? 'No medicines match your search.' : 'This pharmacy has no medicines listed yet.'}</p>
+        : <ul className="public-offer-grid">{shown.map(offer => <li key={offer.productId} className="public-offer">
+          <h3>{offer.brand} {offer.strength}</h3>
+          <p>{offer.generic} · {offer.form} · {offer.packageLabel}</p>
+          <p className="offer-price">{taka(offer.pricePoisha)}</p>
+          <p className="offer-unit">per {offer.sellingUnit} · {offer.available ? `${offer.available} available` : 'Out of stock'}</p>
+          <div className="mt-3"><AddToCart pharmacyId={pharmacy.id} offer={offer} account={account} /></div>
+        </li>)}</ul>}
+    </section>
+  </main>;
+}
+
+const statusText = { ok: '', unavailable: 'No longer offered — remove it', insufficient: 'Not enough stock' };
+
+function CartRow({ line, update }: { line: CartLine; update: (path: string, body: object) => Promise<void> }) {
+  const [quantity, setQuantity] = useState(line.quantity);
+  useEffect(() => setQuantity(line.quantity), [line.quantity]);
+  const name = line.product ? `${line.product.brand} ${line.product.strength}` : 'Unavailable medicine';
+  return <li className="cart-row">
+    <div>
+      <h3>{name}</h3>
+      {line.product && <p>{line.product.generic} · {line.product.form} · {line.product.packageLabel}</p>}
+      {line.status !== 'ok' && <span className="stock-badge stock-out">{statusText[line.status]}{line.status === 'insufficient' && ` (${line.available} available)`}</span>}
+      {line.priceChanged && line.unitPricePoisha !== null && <span className="stock-badge stock-low">
+        Price changed from {taka(line.seenPricePoisha)} to {taka(line.unitPricePoisha)}</span>}
+    </div>
+    <div className="cart-row-actions">
+      {line.unitPricePoisha !== null && <span>{taka(line.unitPricePoisha)} each</span>}
+      {line.status !== 'unavailable' && <form onSubmit={event => { event.preventDefault(); void update(`/cart/items/${line.productId}`, { quantity }); }}>
+        <label className="sr-only" htmlFor={`cart-${line.productId}`}>Quantity for {name}</label>
+        <input id={`cart-${line.productId}`} type="number" min={1} max={100} value={quantity}
+          onChange={event => setQuantity(Math.max(1, Math.min(100, Number(event.target.value) || 1)))} />
+        {quantity !== line.quantity && <button className="button secondary small">Update</button>}
+      </form>}
+      <strong>{taka(line.lineTotalPoisha)}</strong>
+      <button className="text-link" onClick={() => void update(`/cart/items/${line.productId}/remove`, {})}>Remove</button>
+    </div>
+  </li>;
+}
+
+export function CartPage() {
+  const { data, loading, error, refresh } = useResource<CartView>('/cart');
+  const [cart, setCart] = useState<CartView | null>(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [checkoutId] = useState(() => crypto.randomUUID());
+  const [changes, setChanges] = useState<{ productId: string; confirmedPricePoisha: number | null; currentPricePoisha: number }[]>([]);
+  const [placed, setPlaced] = useState<PickupOrder | null>(null);
+  useLiveRefresh(refresh);
+  useEffect(() => { if (data) setCart(data); }, [data]);
+
+  async function update(path: string, body: object) {
+    setBusy(true);
+    setMessage('');
+    try {
+      setCart(await request<CartView>(path, { body }));
+      setChanges([]);
+    } catch (failure) {
+      setMessage(messageFor(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function checkout() {
+    if (!cart) return;
+    setBusy(true);
+    setMessage('');
+    const confirmedPrices = Object.fromEntries(cart.lines.map(line => [line.productId, line.unitPricePoisha ?? 0]));
+    try {
+      const { order } = await request<{ order: PickupOrder }>('/cart/checkout', { body: { checkoutId, confirmedPrices } });
+      setPlaced(order);
+    } catch (failure) {
+      setMessage(messageFor(failure));
+      if (failure instanceof RequestError && failure.status === 409) {
+        // Prices moved: show the new cart (with the new prices) and ask the patient to confirm.
+        const fresh = await request<CartView>('/cart');
+        setChanges(fresh.lines.filter(line => line.unitPricePoisha !== confirmedPrices[line.productId]).map(line => ({
+          productId: line.productId, confirmedPricePoisha: confirmedPrices[line.productId] ?? null, currentPricePoisha: line.unitPricePoisha ?? 0,
+        })));
+        setCart(fresh);
+      } else {
+        setCart(await request<CartView>('/cart').catch(() => cart));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (placed) return <main id="main-content" className="patient-home">
+    <p className="eyebrow">Order placed</p>
+    <h1>Pickup reference {placed.reference}</h1>
+    <section className="home-link">
+      <div>
+        <p>Collect from <strong>{placed.pharmacyName}</strong>, {placed.pharmacyAddress}, at <strong>{pickupTime.format(new Date(placed.pickupAt))}</strong>.</p>
+        <p>Total {taka(placed.totalPoisha)}, paid at the pharmacy. Show this reference at the counter.</p>
+      </div>
+    </section>
+    <div className="mt-5 flex flex-wrap gap-3"><a className="button" href="/orders">My orders</a><a className="button secondary" href="/pharmacies">Back to pharmacies</a></div>
+  </main>;
+
+  const slotsByDay = new Map<string, string[]>();
+  for (const slot of cart?.pickupSlots ?? []) {
+    const key = slotDay.format(new Date(slot));
+    slotsByDay.set(key, [...slotsByDay.get(key) ?? [], slot]);
+  }
+  return <main id="main-content" className="patient-home">
+    <div className="page-heading"><div><p className="eyebrow">Pharmacy pickup</p><h1>Your cart</h1></div>
+      {cart && cart.lines.length > 0 && <button className="text-link" disabled={busy} onClick={() => void update('/cart/clear', {})}>Empty cart</button>}</div>
+    {error && <p className="message mt-4" role="alert">{error} <button className="text-link ml-2" onClick={refresh}>Try again</button></p>}
+    {loading && !cart && <p role="status">Loading cart…</p>}
+    {message && <p className="message mt-4 form-message" role="alert">{message}</p>}
+    {cart && !cart.lines.length && <section className="message mt-4">
+      <p>Your cart is empty.</p><a className="button mt-4" href="/pharmacies">Find a pharmacy</a>
+    </section>}
+    {cart && cart.lines.length > 0 && <>
+      {cart.pharmacy ? <p className="mt-2">Collect from <a className="text-link" href={`/pharmacies/${cart.pharmacy.id}`}>{cart.pharmacy.name}</a> · {cart.pharmacy.address}</p>
+        : <p className="form-message mt-2">This pharmacy is not taking pickup orders now. Empty your cart and choose another pharmacy.</p>}
+      <ul className="cart-list" aria-busy={busy}>{cart.lines.map(line => <CartRow key={line.productId} line={line} update={update} />)}</ul>
+      <section className="listing-card mt-4" aria-labelledby="pickup-heading">
+        <h2 id="pickup-heading">Pickup time</h2>
+        {!cart.pickupSlots.length ? <p>No pickup times are available this week.</p>
+          : <label className="inline-label">Collect at
+            <select value={cart.pickupValid && cart.pickupAt ? new Date(cart.pickupAt).toISOString() : ''} disabled={busy}
+              onChange={event => void update('/cart/pickup-time', { pickupAt: event.target.value })}>
+              <option value="" disabled>Choose a time</option>
+              {[...slotsByDay].map(([day, slots]) => <optgroup key={day} label={day}>
+                {slots.map(slot => <option key={slot} value={slot}>{slotClock.format(new Date(slot))}</option>)}
+              </optgroup>)}
+            </select></label>}
+        {cart.pickupAt && !cart.pickupValid && <p className="form-message">Your chosen time is no longer available. Choose another.</p>}
+      </section>
+      {changes.length > 0 && <div className="catalog-warning mt-4" role="alert">
+        <strong>Prices changed before your order was placed.</strong>
+        <ul>{changes.map(change => {
+          const line = cart.lines.find(item => item.productId === change.productId);
+          return <li key={change.productId}>{line?.product ? `${line.product.brand} ${line.product.strength}` : 'Medicine'}:{' '}
+            {change.confirmedPricePoisha !== null && `${taka(change.confirmedPricePoisha)} → `}{taka(change.currentPricePoisha)} each</li>;
+        })}</ul>
+        The total below uses the new prices. Confirm to place the order.
+      </div>}
+      <div className="cart-total">
+        <div><span>Total, pay at pharmacy</span><strong>{taka(cart.totalPoisha)}</strong></div>
+        <button className="button" disabled={busy || !cart.ready} onClick={() => void checkout()}>
+          {busy ? 'Please wait…' : changes.length ? 'Confirm new total and order' : 'Place pickup order'}
+        </button>
+      </div>
+      {!cart.ready && <p className="field-hint">{!cart.pickupValid ? 'Choose a pickup time to continue.' : 'Fix the highlighted medicines to continue.'}</p>}
+    </>}
+  </main>;
+}
+
+export function MyOrders() {
+  const { data, loading, error, refresh } = useResource<{ orders: PickupOrder[] }>('/pickup-orders');
+  return <main id="main-content" className="patient-home">
+    <div className="page-heading"><div><p className="eyebrow">Pharmacy pickup</p><h1>My orders</h1></div>
+      <a className="button secondary" href="/pharmacies">Order medicines</a></div>
+    {error && <p className="message mt-4" role="alert">{error} <button className="text-link ml-2" onClick={refresh}>Try again</button></p>}
+    {loading && !data && <p role="status">Loading orders…</p>}
+    {data && !data.orders.length && <p className="message mt-4">You have no pickup orders yet.</p>}
+    <ul className="offers mt-4">{data?.orders.map(order => <li key={order.reference} className="listing-card">
+      <div className="page-heading">
+        <div><h2>{order.reference}</h2><p>{order.pharmacyName} · pickup {pickupTime.format(new Date(order.pickupAt))}</p></div>
+        <span className="stock-badge stock-low">{order.status === 'pending' ? 'Pending' : order.status}</span>
+      </div>
+      <ul className="order-items">{order.items.map(item => <li key={item.productId}>
+        <span>{item.brand} {item.strength} × {item.quantity}</span><span>{taka(item.lineTotalPoisha)}</span>
+      </li>)}</ul>
+      <p><strong>Total {taka(order.totalPoisha)}</strong> · pay at pharmacy</p>
+    </li>)}</ul>
+  </main>;
+}

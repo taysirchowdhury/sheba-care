@@ -4,6 +4,7 @@ import { InventoryDrawer } from './InventoryDrawer';
 import { InventoryHistory } from './InventoryHistory';
 import { OfferResults } from './MedicineOffers';
 import { SignOut } from './PatientAccount';
+import { PickupSettingsPanel } from './PickupSettings';
 import {
   available, formattedDate, inventoryPrice, productName, stateLabel, stockState,
   type Offer, type PharmacyInventory, type Product, type StockState,
@@ -12,6 +13,7 @@ import {
 const inventoryPath = portalHome.pharmacy;
 const historyPath = `${inventoryPath}/history`;
 const offersPath = `${inventoryPath}/offers`;
+const pickupPath = `${inventoryPath}/pickup`; // F05 pickup settings
 const count = new Intl.NumberFormat('en-BD');
 
 function StockMetrics({ offers }: { offers: Offer[] }) {
@@ -121,12 +123,13 @@ function StockTable({ data, manage }: { data: PharmacyInventory; manage: (row: R
   </section>;
 }
 
-export function InventoryWorkspace({ account, view }: { account: Account; view: 'inventory' | 'history' | 'offers' }) {
+export function InventoryWorkspace({ account, view }: { account: Account; view: 'inventory' | 'history' | 'offers' | 'pickup' }) {
   const history = view === 'history';
   const { data, error, loading, refresh } = useResource<PharmacyInventory>('/pharmacy-inventory');
   const [drawer, setDrawer] = useState<'add' | Row | null>(null);
   const [notice, setNotice] = useState('');
-  const title = history ? 'Movement history' : view === 'offers' ? 'Medicine offers' : 'Inventory';
+  const pickup = view === 'pickup';
+  const title = history ? 'Movement history' : view === 'offers' ? 'Medicine offers' : pickup ? 'Pickup settings' : 'Inventory';
   const identity = account.provider;
   const existingOffers = new Map(data?.offers.map(offer => [offer.productId, offer]));
   const choices = data?.products.flatMap(product => {
@@ -156,6 +159,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
         <a href={inventoryPath} aria-current={view === 'inventory' ? 'page' : undefined}>Inventory</a>
         <a href={historyPath} aria-current={history ? 'page' : undefined}>Movement history</a>
         <a href={offersPath} aria-current={view === 'offers' ? 'page' : undefined}>Medicine offers</a>
+        <a href={pickupPath} aria-current={pickup ? 'page' : undefined}>Pickup settings</a>
       </nav>
       <div className="workspace-user"><p>{account.name}</p><SignOut /></div>
     </aside>
@@ -163,13 +167,14 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
       <div className="workspace-bar"><span>Pharmacy</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
       <main id="main-content" className="inventory-main">
         <div className="page-heading">
-          <div><p className="eyebrow">Stock &amp; availability</p><h1>{title}</h1>
-            <p>{history ? 'Stock movements and price changes.' : view === 'offers'
+          <div><p className="eyebrow">{pickup ? 'Pickup ordering' : 'Stock & availability'}</p><h1>{title}</h1>
+            <p>{pickup ? 'Hours, pickup windows, preparation time and closures.' : history ? 'Stock movements and price changes.' : view === 'offers'
               ? identity?.organization : 'Medicine listings, stock and pricing.'}</p></div>
           {view === 'inventory' && data && !error && <button className="button"
             onClick={() => { setNotice(''); setDrawer('add'); }}>＋ Add medicine</button>}
         </div>
         {notice && <p className="inventory-notice" role="status">{notice}</p>}
+        {pickup ? <PickupSettingsPanel /> : <>
         {error && <p className="message" role="alert">{error} <button className="text-link ml-2" onClick={refresh}>Try again</button></p>}
         {loading && !data && <p role="status">Loading inventory…</p>}
         {!error && data && <>
@@ -177,6 +182,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
           {history ? <InventoryHistory products={data.products} /> : view === 'offers' ? <OfferResults offers={offered} />
             : <StockTable data={{ products: data.products, offers: activeOffers }}
               manage={row => { setNotice(''); setDrawer(row); }} />}
+        </>}
         </>}
         {drawer && <InventoryDrawer offer={drawer === 'add' ? undefined : drawer.offer}
           product={drawer === 'add' ? undefined : drawer.product} choices={choices}
