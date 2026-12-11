@@ -1,0 +1,27 @@
+{
+  "name": "sheba-care",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=24.11.0 <25"
+  },
+  "scripts": {
+    "dev:server": "npm run dev --workspace backend",
+    "dev:client": "npm run dev --workspace frontend",
+    "db:check": "npm run db:check --workspace backend",
+    "demo:f01": "npm run demo:f01 --workspace backend",
+    "test": "npm test --workspace backend",
+    "test:db": "npm run test:db --workspace backend",
+    "build": "npm run build --workspaces",
+    "admin:create": "npm run admin:create --workspace backend --"
+  },
+  "overrides": {
+    "engine.io-client": {
+      "ws": "8.23.1"
+    }
+  }
+}

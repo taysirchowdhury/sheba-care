@@ -1,0 +1,70 @@
+import { createServer } from 'node:http';
+import express from 'express';
+import { Server } from 'socket.io';
+import { connectDatabase } from './database.ts';
+import { createAccountStore, createAuthRouter } from './auth.ts';
+import { createOperatorInventoryRouter } from './operator-inventory.ts';
+import { createProviderReviewRouter } from './providers.ts';
+import { ensureInventoryCollections, inventoryModels } from './models.ts';
+import { listPublicOffers } from './inventory.ts';
+
+async function start() {
+  const port = Number(process.env.PORT ?? 5000);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid PORT.');
+  const db = await connectDatabase();
+  const models = inventoryModels(db);
+  const app = express();
+  app.disable('x-powered-by');
+  const accounts = await createAccountStore(db);
+  await ensureInventoryCollections(models);
+  app.use('/api/v1/auth', createAuthRouter(accounts));
+  app.use('/api/v1/provider-applications', createProviderReviewRouter(db, accounts, models));
+  app.use('/api/v1/pharmacy-inventory', createOperatorInventoryRouter(db, accounts, models));
+
+  app.get('/api/v1/health', async (_req, res) => {
+    try {
+      await db.db!.command({ ping: 1 });
+      res.json({ database: 'connected' });
+    } catch {
+      res.status(503).json({ database: 'unavailable' });
+    }
+  });
+
+  app.get('/api/v1/medicine-offers', async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      res.json({ offers: await listPublicOffers(models) });
+    } catch {
+      res.status(503).json({ message: 'Medicine offers are temporarily unavailable.' });
+    }
+  });
+
+  const http = createServer(app);
+  const sockets = new Server(http, { serveClient: false });
+  // Watching committed database changes works even when a writer uses another backend process.
+  let liveUpdatesAvailable = true;
+  sockets.on('connection', socket => socket.emit('medicine-offers:live', liveUpdatesAvailable));
+  const stream = db.db!.watch([{ $match: { 'ns.coll': { $in: [
+    models.Offer.collection.name, models.Product.collection.name, models.Pharmacy.collection.name,
+  ] }, operationType: { $in: ['insert', 'update', 'replace', 'delete'] } } }]);
+  stream.on('change', () => sockets.emit('medicine-offers:changed'));
+  stream.on('error', () => {
+    console.error('Live offer updates unavailable. Reads remain available.');
+    liveUpdatesAvailable = false;
+    sockets.emit('medicine-offers:live', false);
+  });
+  http.listen(port, '127.0.0.1', () => console.log(`Sheba-Care API on http://127.0.0.1:${port}`));
+
+  const shutdown = async () => {
+    await stream.close();
+    await sockets.close();
+    await db.close();
+  };
+  process.once('SIGINT', () => void shutdown());
+  process.once('SIGTERM', () => void shutdown());
+}
+
+start().catch((error: unknown) => {
+  console.error(`API startup failed (${error instanceof Error ? error.name : 'unknown error'}). Check backend/.env and run npm run db:check.`);
+  process.exitCode = 1;
+});

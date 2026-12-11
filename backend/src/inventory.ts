@@ -1,0 +1,125 @@
+import { createHash } from 'node:crypto';
+import type { Connection } from 'mongoose';
+import type { InventoryModels } from './models.ts';
+import { applyStockCommand, inventoryCommand, InventoryError, type NewMedicine } from './stock.ts';
+
+export function pharmacyProductId(pharmacyId: string, medicine: NewMedicine) {
+  const key = [pharmacyId, ...Object.values(medicine).map(value => value.toLowerCase())];
+  return `pharmacy-${createHash('sha256').update(JSON.stringify(key)).digest('hex')}`;
+}
+
+export async function changeInventory(db: Connection, models: InventoryModels, input: unknown, medicine?: NewMedicine) {
+  const command = inventoryCommand.parse(input);
+  const { commandId, pharmacyId, actorId, action } = command;
+  const movementKey = { pharmacyId, commandId };
+  const fingerprint = createHash('sha256').update(JSON.stringify(medicine ? { command, medicine } : command)).digest('hex');
+
+  try {
+    return await db.transaction(async (session) => {
+      const pharmacy = await models.Pharmacy.exists({ _id: pharmacyId, verified: true, active: true }).session(session);
+      const operator = await models.Membership.exists({ pharmacyId, actorId, active: true }).session(session);
+      if (!pharmacy || !operator) {
+        throw new InventoryError('forbidden', 'An active operator of this verified pharmacy is required.');
+      }
+      const previous = await models.Movement.findOne(movementKey).session(session).lean();
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) {
+          throw new InventoryError('conflict', 'Command ID was already used for another change.');
+        }
+        return { balance: previous.after, replayed: true };
+      }
+      let productId = command.productId;
+      if (medicine) {
+        const ownProduct = await models.Product.exists({ _id: productId, ownerPharmacyId: pharmacyId }).session(session);
+        const existing = !ownProduct && await models.Product.findOne({ ...medicine, active: true, ownerPharmacyId: null })
+          .collation({ locale: 'en', strength: 2 }).sort({ _id: 1 }).select('_id').session(session).lean();
+        if (existing) {
+          productId = existing._id;
+        } else if (!ownProduct) {
+          await models.Product.updateOne({ _id: productId, ownerPharmacyId: pharmacyId }, {
+            $setOnInsert: { ...medicine, active: true, ownerPharmacyId: pharmacyId },
+          }, { session, upsert: true });
+        }
+      }
+      if (action.type === 'add' || action.type === 'publish' || (action.type === 'listing' && action.listed)) {
+        const product = await models.Product.exists({
+          _id: productId, active: true, ownerPharmacyId: { $in: [null, pharmacyId] },
+        }).session(session);
+        if (!product) throw new InventoryError('missing', 'Choose an active medicine available to this pharmacy.');
+      }
+      const offerKey = { pharmacyId, productId };
+      const offer = await models.Offer.findOne(offerKey).session(session).lean();
+      if (medicine && offer) {
+        throw new InventoryError('conflict', offer.removed
+          ? 'This medicine was removed. Choose it from Existing medicine to add it again.'
+          : 'This medicine is already in your inventory. Use Manage to update it.');
+      }
+      const before = offer ? {
+        onHand: offer.onHand, reserved: offer.reserved, listed: offer.listed,
+        pricePoisha: offer.pricePoisha ?? null, revision: offer.revision,
+        ...(offer.removed === undefined ? {} : { removed: offer.removed }),
+        ...(offer.reorderLevel === undefined ? {} : { reorderLevel: offer.reorderLevel }),
+      } : null;
+      const balance = applyStockCommand(before, command);
+      const occurredAt = new Date();
+      if (before) {
+        const written = await models.Offer.updateOne(
+          { ...offerKey, revision: before.revision },
+          {
+            $set: { ...balance, updatedAt: occurredAt },
+            ...(before.reorderLevel !== undefined && balance.reorderLevel === undefined && { $unset: { reorderLevel: 1 } }),
+          },
+          { session },
+        );
+        if (written.matchedCount !== 1) throw new InventoryError('conflict', 'Reload the changed offer.');
+      } else {
+        await models.Offer.create([{ ...offerKey, ...balance, updatedAt: occurredAt }], { session });
+      }
+      await models.Movement.create([{
+        ...movementKey, productId, actorId, fingerprint, action, before, after: balance, occurredAt,
+      }], { session });
+      return { balance, replayed: false };
+    });
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 11000) {
+      throw new InventoryError('conflict', 'A concurrent inventory change was saved. Retry with the original command ID or reload.');
+    }
+    throw error;
+  }
+}
+
+export async function listPublicOffers(models: InventoryModels) {
+  return models.Offer.aggregate<{
+    _id: string;
+    pharmacyName: string;
+    brand: string;
+    generic: string;
+    strength: string;
+    form: string;
+    packageLabel: string;
+    sellingUnit: string;
+    pricePoisha: number;
+    available: number;
+  }>([
+    { $match: { listed: true, removed: { $ne: true }, pricePoisha: { $gt: 0 } } },
+    { $sort: { productId: 1, pharmacyId: 1 } },
+    { $lookup: { from: models.Product.collection.name, localField: 'productId', foreignField: '_id', as: 'product' } },
+    { $unwind: '$product' },
+    { $match: {
+      'product.active': true,
+      $or: [{ 'product.ownerPharmacyId': null }, { $expr: { $eq: ['$product.ownerPharmacyId', '$pharmacyId'] } }],
+    } },
+    { $lookup: { from: models.Pharmacy.collection.name, localField: 'pharmacyId', foreignField: '_id', as: 'pharmacy' } },
+    { $unwind: '$pharmacy' },
+    { $match: { 'pharmacy.active': true, 'pharmacy.verified': true } },
+    { $limit: 100 },
+    {
+      $project: {
+        _id: { $toString: '$_id' }, pharmacyName: '$pharmacy.name',
+        brand: '$product.brand', generic: '$product.generic', strength: '$product.strength',
+        form: '$product.form', packageLabel: '$product.packageLabel', sellingUnit: '$product.sellingUnit',
+        pricePoisha: 1, available: { $max: [0, { $subtract: ['$onHand', '$reserved'] }] },
+      },
+    },
+  ]);
+}
