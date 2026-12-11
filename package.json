@@ -17,7 +17,8 @@
     "test": "npm test --workspace backend",
     "test:db": "npm run test:db --workspace backend",
     "build": "npm run build --workspaces",
-    "admin:create": "npm run admin:create --workspace backend --"
+    "admin:create": "npm run admin:create --workspace backend --",
+    "catalog:seed": "npm run catalog:seed --workspace backend"
   },
   "overrides": {
     "engine.io-client": {

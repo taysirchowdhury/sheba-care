@@ -1,0 +1,763 @@
+{
+  "info": {
+    "name": "Sheba-Care – Sadman (F02 Catalog, Saved Medicines)",
+    "description": "Run the backend with PORT=9230 in backend/.env. Every POST sends Content-Type: application/json and X-Sheba-Request: 1 (required by the API's request protection). Sign in first: Postman keeps the session cookie for later requests. Run the Admin folder while signed in as the administrator, then the patient requests after signing in as a patient.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:9230/api/v1"
+    },
+    {
+      "key": "adminEmail",
+      "value": "admin-f01@example.test"
+    },
+    {
+      "key": "adminPassword",
+      "value": "replace-with-your-admin-password"
+    },
+    {
+      "key": "patientEmail",
+      "value": "patient-sadman@example.test"
+    },
+    {
+      "key": "patientPassword",
+      "value": "patient-password-123"
+    },
+    {
+      "key": "productId",
+      "value": ""
+    },
+    {
+      "key": "newProductId",
+      "value": ""
+    },
+    {
+      "key": "revision",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Setup (shared, not graded)",
+      "item": [
+        {
+          "name": "Health check (database connected)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Shows {\"database\":\"connected\"} when MongoDB Atlas is reachable."
+          }
+        },
+        {
+          "name": "Sign in as administrator",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Sheba-Request",
+                "value": "1"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Stores the session cookie for admin requests."
+          }
+        },
+        {
+          "name": "Create patient account",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Sheba-Request",
+                "value": "1"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sadman Sadik\",\n  \"email\": \"{{patientEmail}}\",\n  \"password\": \"{{patientPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/signup",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "signup"
+              ]
+            },
+            "description": "Run once. 409 means it already exists; use Sign in as patient."
+          }
+        },
+        {
+          "name": "Sign in as patient",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Sheba-Request",
+                "value": "1"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{patientEmail}}\",\n  \"password\": \"{{patientPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Replaces the admin session with a patient session."
+          }
+        },
+        {
+          "name": "Sign out",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Sheba-Request",
+                "value": "1"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Ends the current session."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Feature 01 – Medicine Catalog",
+      "item": [
+        {
+          "name": "Search catalog",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "if (json.products && json.products.length) pm.collectionVariables.set(\"productId\", json.products[0]._id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/catalog/products?q=napa&form=&strength=&package=&page=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "napa"
+                },
+                {
+                  "key": "form",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "strength",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "package",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Search active shared medicines by brand or generic name, with optional form, strength and pack filters. 24 per page."
+          }
+        },
+        {
+          "name": "Filter by form and strength",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/catalog/products?q=paracetamol&form=Tablet&strength=500 mg",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "paracetamol"
+                },
+                {
+                  "key": "form",
+                  "value": "Tablet"
+                },
+                {
+                  "key": "strength",
+                  "value": "500 mg"
+                }
+              ]
+            },
+            "description": "Look-alikes stay separate: only the exact form and strength match."
+          }
+        },
+        {
+          "name": "Filter options",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/catalog/filters",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog",
+                "filters"
+              ]
+            },
+            "description": "Distinct dosage forms, strengths and pack sizes for the filter dropdowns."
+          }
+        },
+        {
+          "name": "Medicine details",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/catalog/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "One product and its look-alikes (different products, never substitutes)."
+          }
+        },
+        {
+          "name": "Admin (sign in as administrator first)",
+          "item": [
+            {
+              "name": "Add catalog medicine",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Created\", () => pm.response.to.have.status(201));",
+                      "if (pm.response.code === 201) { pm.collectionVariables.set(\"newProductId\", pm.response.json().id); pm.collectionVariables.set(\"revision\", 1); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"medicine\": {\n    \"brand\": \"Sadman Test\",\n    \"generic\": \"Paracetamol\",\n    \"strength\": \"250 mg\",\n    \"form\": \"Tablet\",\n    \"packageLabel\": \"10 tablets per strip\",\n    \"sellingUnit\": \"tablet\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/catalog-admin/products",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "catalog-admin",
+                    "products"
+                  ]
+                },
+                "description": "Creates a shared catalog product. Sending it again returns 409 (duplicate identity)."
+              }
+            },
+            {
+              "name": "List catalog (admin)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/catalog-admin/products?status=active&q=sadman",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "catalog-admin",
+                    "products"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "active"
+                    },
+                    {
+                      "key": "q",
+                      "value": "sadman"
+                    }
+                  ]
+                },
+                "description": "status = active, archived or submitted (pharmacy entries to review)."
+              }
+            },
+            {
+              "name": "Correct medicine",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 204) pm.collectionVariables.set(\"revision\", Number(pm.collectionVariables.get(\"revision\")) + 1);",
+                      "pm.test(\"Saved\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": {{revision}},\n  \"medicine\": {\n    \"brand\": \"Sadman Test\",\n    \"generic\": \"Paracetamol\",\n    \"strength\": \"250 mg\",\n    \"form\": \"Tablet\",\n    \"packageLabel\": \"20 tablets per box\",\n    \"sellingUnit\": \"tablet\"\n  },\n  \"reason\": \"Pack size corrected\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/catalog-admin/products/{{newProductId}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "catalog-admin",
+                    "products",
+                    "{{newProductId}}"
+                  ]
+                },
+                "description": "Needs the current revision; a stale revision returns 409."
+              }
+            },
+            {
+              "name": "Archive medicine",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 204) pm.collectionVariables.set(\"revision\", Number(pm.collectionVariables.get(\"revision\")) + 1);",
+                      "pm.test(\"Saved\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": {{revision}},\n  \"active\": false,\n  \"reason\": \"Discontinued product\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/catalog-admin/products/{{newProductId}}/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "catalog-admin",
+                    "products",
+                    "{{newProductId}}",
+                    "status"
+                  ]
+                },
+                "description": "Hides it from search and public offers."
+              }
+            },
+            {
+              "name": "Restore medicine",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "if (pm.response.code === 204) pm.collectionVariables.set(\"revision\", Number(pm.collectionVariables.get(\"revision\")) + 1);",
+                      "pm.test(\"Saved\", () => pm.response.to.have.status(204));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": {{revision}},\n  \"active\": true,\n  \"reason\": \"Back in production\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/catalog-admin/products/{{newProductId}}/status",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "catalog-admin",
+                    "products",
+                    "{{newProductId}}",
+                    "status"
+                  ]
+                },
+                "description": "Makes it searchable again."
+              }
+            },
+            {
+              "name": "Change history",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/catalog-admin/products/{{newProductId}}/history",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "catalog-admin",
+                    "products",
+                    "{{newProductId}}",
+                    "history"
+                  ]
+                },
+                "description": "Who changed what, when and why."
+              }
+            },
+            {
+              "name": "Promote pharmacy entry",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Sheba-Request",
+                    "value": "1"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"revision\": 0,\n  \"reason\": \"Checked against the label\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/catalog-admin/products/PHARMACY-PRODUCT-ID/promote",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "catalog-admin",
+                    "products",
+                    "PHARMACY-PRODUCT-ID",
+                    "promote"
+                  ]
+                },
+                "description": "Optional. Replace PHARMACY-PRODUCT-ID with an id from List catalog (status=submitted)."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Feature 02 – Saved Medicines (sign in as patient first)",
+      "item": [
+        {
+          "name": "Save medicine",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Sheba-Request",
+                "value": "1"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{productId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/catalog/favorites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog",
+                "favorites"
+              ]
+            },
+            "description": "Adds the medicine to the patient's saved list. Saving twice is harmless."
+          }
+        },
+        {
+          "name": "List saved medicines",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/catalog/favorites?q=&sort=name",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog",
+                "favorites"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "name"
+                }
+              ]
+            },
+            "description": "Search within saved medicines and sort by name (A–Z) or recent."
+          }
+        },
+        {
+          "name": "Search saved medicines",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/catalog/favorites?q=napa&sort=recent",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog",
+                "favorites"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "napa"
+                },
+                {
+                  "key": "sort",
+                  "value": "recent"
+                }
+              ]
+            },
+            "description": "Matches brand, generic, strength, form or pack size."
+          }
+        },
+        {
+          "name": "Remove saved medicine",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Sheba-Request",
+                "value": "1"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/catalog/favorites/{{productId}}/remove",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "catalog",
+                "favorites",
+                "{{productId}}",
+                "remove"
+              ]
+            },
+            "description": "Removes it from the saved list."
+          }
+        }
+      ]
+    }
+  ]
+}

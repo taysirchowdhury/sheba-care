@@ -7,6 +7,7 @@ import { createOperatorInventoryRouter } from './operator-inventory.ts';
 import { createProviderReviewRouter } from './providers.ts';
 import { ensureInventoryCollections, inventoryModels } from './models.ts';
 import { listPublicOffers } from './inventory.ts';
+import { createCatalogAdminRouter, createCatalogRouter, createCatalogStore } from './catalog.ts';
 
 async function start() {
   const port = Number(process.env.PORT ?? 5000);
@@ -20,6 +21,10 @@ async function start() {
   app.use('/api/v1/auth', createAuthRouter(accounts));
   app.use('/api/v1/provider-applications', createProviderReviewRouter(db, accounts, models));
   app.use('/api/v1/pharmacy-inventory', createOperatorInventoryRouter(db, accounts, models));
+  // F02 medicine catalog: public search and patient favorites, plus administrator management.
+  const catalog = await createCatalogStore(db, models);
+  app.use('/api/v1/catalog', createCatalogRouter(accounts, models, catalog));
+  app.use('/api/v1/catalog-admin', createCatalogAdminRouter(db, accounts, models, catalog));
 
   app.get('/api/v1/health', async (_req, res) => {
     try {

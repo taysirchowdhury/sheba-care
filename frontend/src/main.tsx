@@ -4,6 +4,8 @@ import { AccountsPage, PatientHome, ProviderHome } from './PatientAccount';
 import { AdminReview } from './AdminReview';
 import { MedicineOffers } from './MedicineOffers';
 import { InventoryWorkspace } from './InventoryWorkspace';
+import { MedicineCatalog, MedicineDetails } from './MedicineCatalog';
+import { CatalogAdmin } from './CatalogAdmin';
 import { portalHome, useResource, type Account, type Role } from './client';
 import './styles.css';
 
@@ -38,16 +40,21 @@ const entrance = Object.entries(portalHome).find(([role, home]) => role !== 'pat
 const applicant = path === '/home/doctor/apply' ? 'doctor' : path === '/home/pharmacy/apply' ? 'pharmacy' : undefined;
 const pharmacyView = path === '/home/pharmacy/history' ? 'history'
   : path === '/home/pharmacy/offers' ? 'offers' : undefined;
-const knownPage = ['/', '/signup', '/login', '/home', '/medicine-offers'].includes(path) || entrance || applicant || pharmacyView;
+// F02 catalog pages: public search and details, and the administrator catalog workspace.
+const medicineId = path.match(/^\/medicines\/([a-zA-Z0-9-]{1,100})$/)?.[1];
+const adminCatalog = path === '/home/admin/catalog';
+const knownPage = ['/', '/signup', '/login', '/home', '/medicine-offers', '/medicines'].includes(path) || entrance || applicant || pharmacyView ||
+  medicineId || adminCatalog;
 
 function App() {
   const { data, error, loading, refresh } = useResource<{ account: Account | null }>('/auth/session', true);
   const account = data?.account ?? null;
   const home = account ? portalHome[account.role] : '/';
   const wrongPortal = account && (entrance && entrance !== account.role || path === '/home' && account.role !== 'patient' ||
-    pharmacyView && account.role !== 'pharmacy');
+    pharmacyView && account.role !== 'pharmacy' || adminCatalog && account.role !== 'admin');
   const target = data && (account && (path === '/' || path === '/login' || path === '/signup' || applicant || wrongPortal)
-    ? home : !account && path === '/home' ? '/login' : !account && pharmacyView ? portalHome.pharmacy : null);
+    ? home : !account && path === '/home' ? '/login' : !account && pharmacyView ? portalHome.pharmacy
+    : !account && adminCatalog ? portalHome.admin : null);
 
   useEffect(() => {
     if (target) window.location.replace(target);
@@ -60,7 +67,7 @@ function App() {
 
   const pharmacyWorkspace = account?.role === 'pharmacy' && account.provider?.status === 'approved' &&
     (entrance === 'pharmacy' || pharmacyView);
-  const title = (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
+  const title = path === '/medicines' || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
     : entrance === 'pharmacy' && pharmacyWorkspace ? 'Inventory'
     : entrance === 'admin' ? 'Provider applications'
     : path === '/home' ? 'My account'
@@ -72,6 +79,7 @@ function App() {
   if (pharmacyWorkspace && !target) return <>{skip}<InventoryWorkspace account={account} view={pharmacyView ?? 'inventory'} /></>;
 
   const content = path === '/medicine-offers' ? <MedicineOffers />
+    : path === '/medicines' ? <MedicineCatalog />
     : target || loading && !data
     ? <main id="main-content" className="content-narrow"><p role="status">Loading…</p></main>
     : error ? <main id="main-content" className="content-narrow">
@@ -81,6 +89,8 @@ function App() {
     : path === '/signup' || applicant ? <AccountsPage mode="signup" role={applicant} />
     : path === '/login' || entrance && !account ? <AccountsPage mode="login" role={entrance} />
     : path === '/home' && account ? <PatientHome account={account} />
+    : medicineId ? <MedicineDetails id={medicineId} account={account} />
+    : adminCatalog && account ? <CatalogAdmin />
     : entrance === 'admin' && account ? <AdminReview />
     : (entrance || pharmacyView) && account ? <ProviderHome account={account} refresh={refresh} />
     : <PageNotFound />;
@@ -90,6 +100,7 @@ function App() {
       <div className="site-bar">
         <a className="brand" href={home}><img src="/sheba-mark.svg" alt="" width="37" height="37" /><span>Sheba-Care</span></a>
         <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" aria-label="Main navigation">
+          <a href="/medicines" aria-current={path === '/medicines' || medicineId ? 'page' : undefined}>Medicine catalog</a>
           <a href="/medicine-offers" aria-current={path === '/medicine-offers' ? 'page' : undefined}>Medicine offers</a>
           {data && !target && (account
             ? <a href={home} aria-current={path === home ? 'page' : undefined}>{account.role === 'patient' ? 'My account' : 'My workspace'}</a>

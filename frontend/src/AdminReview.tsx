@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { messageFor, request, useResource, type ProviderStatus } from './client';
 import { SignOut } from './PatientAccount';
+import { AdminTabs } from './CatalogAdmin';
 
 type Decision = Exclude<ProviderStatus, 'pending'>;
 const decisions: Record<ProviderStatus, Decision[]> = {
@@ -63,6 +64,7 @@ export function AdminReview() {
       <div><p className="eyebrow">Administration</p><h1>Provider applications</h1></div>
       <SignOut />
     </div>
+    <AdminTabs current="applications" />
     <label className="inline-label">Status<select value={status} onChange={event => setStatus(event.target.value as typeof status)}>
       <option value="all">All applications</option><option value="pending">Pending</option>
       <option value="approved">Approved</option><option value="rejected">Rejected</option><option value="suspended">Suspended</option>

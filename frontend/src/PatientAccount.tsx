@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { messageFor, portalHome, request, type Account, type Role } from './client';
+import { FavoriteMedicines } from './MedicineCatalog';
 
 const roleLabel: Record<Role, string> = {
   patient: 'Patient account', doctor: 'Doctor portal', pharmacy: 'Pharmacy portal', admin: 'Administration',
@@ -114,6 +115,7 @@ export function PatientHome({ account }: { account: Account }) {
         </dl>
         <SignOut />
       </section>
+      <FavoriteMedicines />
     </main>
   );
 }

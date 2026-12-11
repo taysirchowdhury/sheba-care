@@ -11,6 +11,9 @@ interface Product {
   sellingUnit: string;
   active: boolean;
   ownerPharmacyId?: string;
+  // F02 shared catalog: normalized identity for duplicate checks, and an edit revision.
+  identityKey?: string;
+  revision?: number;
 }
 interface Pharmacy { _id: string; name: string; verified: boolean; active: boolean }
 interface Membership { actorId: string; pharmacyId: string; active: boolean }
@@ -48,7 +51,12 @@ const product = new Schema<Product>({
   sellingUnit: { type: String, required: true },
   active: { type: Boolean, required: true },
   ownerPharmacyId: String,
+  identityKey: String,
+  revision: Number,
 });
+// Only shared catalog records carry an identityKey, so pharmacy-private entries are unaffected.
+product.index({ identityKey: 1 }, { unique: true, partialFilterExpression: { identityKey: { $type: 'string' } } });
+product.index({ ownerPharmacyId: 1, active: 1, brand: 1, strength: 1 });
 
 const pharmacy = new Schema<Pharmacy>({
   _id: String,

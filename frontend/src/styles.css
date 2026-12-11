@@ -188,6 +188,30 @@ p { color: var(--copy); margin-top: .45rem; line-height: 1.55; }
 .public-offer .offer-unit { margin-top: 0; font-size: .8rem; }
 .offer-availability { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 12px; font-size: .78rem; color: var(--copy); }
 
+/* F02 medicine catalog */
+.catalog-filters label { display: grid; gap: 6px; flex: 1 1 150px; color: var(--ink); font-weight: 650; font-size: .84rem; }
+.catalog-filters .catalog-search { flex: 2 1 240px; }
+.catalog-filters :is(input, select) { width: 100%; font-weight: 400; min-height: 42px; padding: 8px 10px; border: 1px solid #b9cad3; background: #fff; border-radius: 6px; }
+.catalog-facts { display: grid; gap: 4px; margin-top: 12px; font-size: .8rem; }
+.catalog-facts div, .catalog-details div { display: flex; gap: 8px; }
+.catalog-facts dt { color: var(--copy); min-width: 56px; }
+.catalog-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; width: 100%; }
+.catalog-details div { flex-direction: column; gap: 2px; }
+.catalog-details dt { color: var(--copy); font-size: .84rem; }
+.catalog-details dd { font-weight: 650; overflow-wrap: anywhere; }
+.catalog-warning { margin: 10px 0 14px; padding: 10px 14px; border-left: 3px solid #b5741f; background: #f8f0df; color: #6b4517; border-radius: 4px; }
+.catalog-related { padding: 0; }
+.favorite-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.favorite-row h3 { font-weight: 700; }
+.admin-tabs { padding: 0; margin: 20px 0 8px; }
+.admin-tabs a { padding: 10px 7px; border-bottom: 2px solid transparent; color: var(--copy); font-size: .9rem; text-decoration: none; }
+.admin-tabs a[aria-current="page"] { color: var(--teal); border-bottom-color: var(--teal); font-weight: 680; }
+.catalog-admin-toolbar { padding: 0; margin: 16px 0; }
+.catalog-admin-toolbar .inline-label { margin: 0; }
+.catalog-form { margin-top: 14px; }
+.catalog-form label { display: grid; gap: 6px; font-weight: 650; font-size: .88rem; }
+.catalog-form input { width: 100%; font-weight: 400; }
+.catalog-history { padding: 0; margin-top: 12px; }
 @media (max-width: 840px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .workspace-sidebar { padding: 15px 16px; }
@@ -206,6 +230,8 @@ p { color: var(--copy); margin-top: .45rem; line-height: 1.55; }
 }
 @media (max-width: 520px) {
   .site-bar { gap: 8px 24px; }
+  .catalog-details { grid-template-columns: 1fr; }
+  .favorite-row { flex-direction: column; align-items: flex-start; }
   .home-link, .movement-list li, .page-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
   .inventory-toolbar, .inventory-panel-title, .movement-list { padding-inline: 12px; }
   .inventory-drawer { padding: 20px 16px; }
