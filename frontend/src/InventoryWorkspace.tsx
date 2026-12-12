@@ -1,3 +1,4 @@
+import { ThemeSwitch } from './ThemeSwitch';
 import { useState } from 'react';
 import { useResource, portalHome, type Account } from './client';
 import { InventoryDrawer } from './InventoryDrawer';
@@ -160,7 +161,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
       <div className="workspace-user"><p>{account.name}</p><SignOut /></div>
     </aside>
     <div className="workspace-content">
-      <div className="workspace-bar"><span>Pharmacy</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
+      <div className="workspace-bar"><span>Pharmacy</span><span aria-hidden="true">/</span><strong>{title}</strong><ThemeSwitch /></div>
       <main id="main-content" className="inventory-main">
         <div className="page-heading">
           <div><p className="eyebrow">Stock &amp; availability</p><h1>{title}</h1>

@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "dev": "node --env-file-if-exists=.env src/server.ts",
+    "dev:watch": "node --env-file-if-exists=.env --watch-path=src --watch-preserve-output src/server.ts",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "db:check": "node --env-file-if-exists=.env src/database-task.ts check",
     "demo:f01": "node --env-file-if-exists=.env src/database-task.ts demo",
     "test": "node --test src/stock.test.ts",
-    "test:db": "node --test src/inventory.integration.test.ts",
+    "test:db": "node --test src/inventory.integration.test.ts src/care-directory.integration.test.ts",
     "build": "tsc",
     "admin:create": "node --env-file-if-exists=.env src/admin-task.ts"
   },

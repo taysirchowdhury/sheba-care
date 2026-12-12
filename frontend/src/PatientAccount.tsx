@@ -1,9 +1,30 @@
+import { ThemeSwitch } from './ThemeSwitch';
 import { useState, type FormEvent } from 'react';
+import { CareArtwork } from './CareHero';
+import { CareIcon } from './CareHome';
 import { messageFor, portalHome, request, type Account, type Role } from './client';
 
 const roleLabel: Record<Role, string> = {
   patient: 'Patient account', doctor: 'Doctor portal', pharmacy: 'Pharmacy portal', admin: 'Administration',
 };
+
+// Decorative healthcare motifs outside the form; no patient or account data.
+function AuthAmbience() {
+  return <div className="auth-ambient" aria-hidden="true">
+    <span className="auth-float auth-float-doctor"><CareIcon kind="doctor" /></span>
+    <span className="auth-float auth-float-pill"><CareIcon kind="medicine" /></span>
+    <span className="auth-float auth-float-heart"><CareIcon kind="heart" /></span>
+    <span className="auth-float auth-float-shield"><CareIcon kind="shield" /></span>
+    <span className="auth-float auth-float-pharmacy"><CareIcon kind="pharmacy" /></span>
+    <span className="auth-float auth-float-cross">
+      <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 5h8v7h7v8h-7v7h-8v-7H5v-8h7z" strokeLinejoin="round"/></svg>
+    </span>
+    <svg className="auth-ambient-trace" viewBox="0 0 1440 580" preserveAspectRatio="xMidYMid slice" fill="none">
+      <path d="M-40 182h120l12-19 16 36 20-58 22 41h92M1198 404h85l12-18 14 28 23-65 20 55h120" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round"/>
+      <path d="M-98 526C126 433 136 104 336 55M1120 510c203-58 195-342 420-447" stroke="currentColor" strokeWidth="1" strokeDasharray="3 10"/>
+    </svg>
+  </div>;
+}
 
 export function AccountsPage({ mode, role = 'patient' }: { mode: 'signup' | 'login'; role?: Role }) {
   const signup = mode === 'signup';
@@ -18,7 +39,7 @@ export function AccountsPage({ mode, role = 'patient' }: { mode: 'signup' | 'log
     setBusy(true);
     setMessage('');
     try {
-      const endpoint = applying ? `signup/${role}` : mode;
+      const endpoint = signup ? applying ? `signup/${role}` : 'signup' : `login/${role}`;
       const { account } = await request<{ account: Account }>(`/auth/${endpoint}`, {
         body: Object.fromEntries(new FormData(event.currentTarget)),
       });
@@ -32,15 +53,21 @@ export function AccountsPage({ mode, role = 'patient' }: { mode: 'signup' | 'log
   const signupHref = provider ? `${portalHome[role]}/apply` : '/signup';
   const loginHref = role === 'patient' ? '/login' : portalHome[role];
   const title = applying ? `Apply as a ${role === 'doctor' ? 'doctor' : 'pharmacy operator'}`
-    : signup ? 'Create your account' : 'Sign in to Sheba-Care';
+    : signup ? 'Create your account' : role === 'admin' ? 'Administrator sign in' : role === 'doctor' ? 'Doctor sign in' : role === 'pharmacy' ? 'Pharmacy sign in' : 'Sign in to Sheba-Care';
 
   return (
-    <main id="main-content" className="content-narrow">
-      <section className="account-panel" aria-labelledby="account-title">
+    <main id="main-content" className="auth-page" data-auth-role={role}>
+      <AuthAmbience />
+      <div className="auth-visual" aria-hidden="true">
+        <div className="auth-visual-copy"><p>Connecting You to Care.</p><span>Find care<br /><em>close to home.</em></span></div>
+        <CareArtwork />
+      </div>
+      <section className="account-panel auth-panel" aria-labelledby="account-title">
         <p className="eyebrow">{roleLabel[role]}</p>
         <h1 id="account-title">{title}</h1>
         {applying && <p>Sheba-Care reviews your application before enabling your workspace.</p>}
-        <form className="mt-7 grid gap-5" onSubmit={submit} aria-busy={busy}>
+        {!signup && role !== 'patient' && <p>Use your {role === 'admin' ? 'administrator' : role === 'pharmacy' ? 'pharmacy operator' : 'doctor'} account to continue.</p>}
+        <form className={`auth-form ${applying ? 'auth-provider-form' : ''}`} onSubmit={submit} aria-busy={busy}>
           {signup && <label>Full name
             <input name="name" autoComplete="name" required minLength={2} maxLength={80} />
           </label>}
@@ -58,15 +85,15 @@ export function AccountsPage({ mode, role = 'patient' }: { mode: 'signup' | 'log
           <label>Email address
             <input name="email" type="email" autoComplete="username" required maxLength={254} />
           </label>
-          <div>
+          <div className="auth-password">
             <label>Password
               <input name="password" type="password" required minLength={signup ? 12 : 1} maxLength={128}
                 autoComplete={signup ? 'new-password' : 'current-password'} aria-describedby={signup ? 'password-hint' : undefined} />
             </label>
             {signup && <p className="field-hint" id="password-hint">Use at least 12 characters.</p>}
           </div>
-          {message && <p role="alert" className="form-message">{message}</p>}
-          <button className="button w-full" type="submit" disabled={busy}>
+          {message && <p role="alert" className="form-message auth-form-wide">{message}</p>}
+          <button className="button w-full auth-form-wide" type="submit" disabled={busy}>
             {busy ? 'Please wait…' : applying ? 'Submit application' : signup ? 'Create account' : 'Sign in'}
           </button>
         </form>
@@ -81,7 +108,7 @@ export function AccountsPage({ mode, role = 'patient' }: { mode: 'signup' | 'log
   );
 }
 
-export function SignOut() {
+export function SignOut({ returnTo = '/' }: { returnTo?: string } = {}) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
@@ -90,7 +117,7 @@ export function SignOut() {
     setMessage('');
     try {
       await request('/auth/logout', { body: {} });
-      window.location.replace('/');
+      window.location.replace(returnTo);
     } catch (error) {
       setMessage(messageFor(error));
       setBusy(false);
@@ -103,19 +130,32 @@ export function SignOut() {
   </div>;
 }
 
-export function PatientHome({ account }: { account: Account }) {
-  return (
-    <main id="main-content" className="patient-home">
-      <h1>My account</h1>
-      <section className="home-link" aria-label="Patient account details">
-        <dl className="account-details">
-          <div><dt>Full name</dt><dd>{account.name}</dd></div>
-          <div><dt>Email address</dt><dd>{account.email}</dd></div>
-        </dl>
-        <SignOut />
-      </section>
-    </main>
-  );
+export function PatientAccount({ account }: { account: Account }) {
+  return <main id="main-content" className="patient-profile">
+    <div className="patient-profile-heading"><p className="eyebrow">Patient workspace</p><h1>My account</h1><p>Manage access to your Sheba-Care account.</p></div>
+    <section className="patient-profile-card" aria-labelledby="patient-profile-title">
+      <span className="care-service-icon"><CareIcon kind="person" /></span>
+      <div className="patient-profile-info"><h2 id="patient-profile-title">Account details</h2>
+        <dl className="account-details"><div><dt>Full name</dt><dd>{account.name}</dd></div><div><dt>Email address</dt><dd>{account.email}</dd></div></dl>
+      </div>
+      <div className="patient-profile-actions"><a className="button" href="/home">Back to care</a><SignOut /></div>
+    </section>
+  </main>;
+}
+
+export function PortalMismatch({ account, requestedRole }: { account: Account; requestedRole: Role }) {
+  const returnTo = requestedRole === 'patient' ? '/login' : portalHome[requestedRole];
+  return <main id="main-content" className="content-narrow">
+    <section className="account-panel">
+      <p className="eyebrow">{roleLabel[requestedRole]}</p>
+      <h1>Switch accounts</h1>
+      <p>You are currently signed in to {roleLabel[account.role].toLowerCase()}. Sign out before accessing this portal.</p>
+      <div className="mt-7 flex flex-wrap gap-3">
+        <a className="button" href={portalHome[account.role]}>Return to your workspace</a>
+        <SignOut returnTo={returnTo} />
+      </div>
+    </section>
+  </main>;
 }
 
 export function ProviderHome({ account, refresh }: { account: Account; refresh: () => void }) {
@@ -126,18 +166,34 @@ export function ProviderHome({ account, refresh }: { account: Account; refresh: 
     rejected: 'Application not approved',
     suspended: 'Workspace suspended',
   };
-  return <main id="main-content" className="patient-home">
-    <p className="eyebrow">{roleLabel[account.role]}</p>
-    <h1>{provider?.organization ?? account.name}</h1>
-    <section className="home-link" aria-label="Provider account status">
-      <div>
-        <h2>{provider ? statuses[provider.status] : 'Provider access unavailable'}</h2>
-        {provider && <p>{provider.location}</p>}
-        {provider?.status === 'pending' && <p>Your workspace will open after an administrator approves your application.</p>}
-        {provider?.reviewNote && <p>{provider.reviewNote}</p>}
-      </div>
-      {provider?.status === 'pending' && <button className="button secondary" onClick={refresh}>Check status</button>}
-    </section>
-    <div className="mt-5"><SignOut /></div>
-  </main>;
+  return <div className="workspace provider-workspace">
+    <aside className="workspace-sidebar">
+      <a className="brand" href={portalHome[account.role]}><img src="/sheba-mark.svg" alt="" width="40" height="40" />Sheba-Care</a>
+      <p className="workspace-caption">{roleLabel[account.role]}</p>
+      <div className="workspace-identity"><div><strong>{provider?.organization ?? account.name}</strong><small>{account.email}</small></div></div>
+      <nav aria-label="Provider navigation"><a href={portalHome[account.role]} aria-current="page">Account status</a></nav>
+      <div className="workspace-user"><p>{account.name}</p><SignOut /></div>
+    </aside>
+    <div className="workspace-content">
+      <div className="workspace-bar"><span>{roleLabel[account.role]}</span><span aria-hidden="true">/</span><strong>Account status</strong><ThemeSwitch /></div>
+      <main id="main-content" className="inventory-main">
+        <div className="page-heading"><div><h1>{provider?.organization ?? account.name}</h1><p>Manage your provider access.</p></div></div>
+        <section className="provider-status-panel" aria-label="Provider account status">
+          <div className="page-heading">
+            <div><h2>{provider ? statuses[provider.status] : 'Provider access unavailable'}</h2>
+              {provider?.status === 'pending' && <p>Your workspace will open after an administrator approves your application.</p>}
+              {provider?.reviewNote && <p>{provider.reviewNote}</p>}
+            </div>
+            {provider && <span className={`admin-badge admin-${provider.status}`}>{provider.status.charAt(0).toUpperCase() + provider.status.slice(1)}</span>}
+          </div>
+          <dl className="provider-details">
+            <div><dt>Account holder</dt><dd>{account.name}</dd></div>
+            <div><dt>Email</dt><dd>{account.email}</dd></div>
+            {provider && <><div><dt>Organization</dt><dd>{provider.organization}</dd></div><div><dt>Location</dt><dd>{provider.location}</dd></div></>}
+          </dl>
+          {provider?.status === 'pending' && <button className="button secondary" onClick={refresh}>Check status</button>}
+        </section>
+      </main>
+    </div>
+  </div>;
 }

@@ -20,6 +20,7 @@ const signup = z.strictObject({
   password: z.string().min(12).max(128),
 });
 const login = z.strictObject({ email, password: z.string().min(1).max(128) });
+const portalRole = z.enum(['patient', 'doctor', 'pharmacy', 'admin']);
 
 export type Role = 'patient' | 'doctor' | 'pharmacy' | 'admin';
 export type ReviewStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
@@ -108,7 +109,7 @@ export function writeProtectedRouter() {
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const origin = req.get('origin');
-    if (req.method === 'POST' &&
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' &&
         (req.get('X-Sheba-Request') !== '1' || (origin && origin !== writeOrigin))) {
       res.status(403).json({ message: 'Reload the page and try again.' });
       return;
@@ -125,7 +126,9 @@ export function handleServiceError(error: unknown, _req: Request, res: Response,
     res.status(status).json({ message: 'Check the information you entered and try again.' });
     return;
   }
-  console.error('Sheba-Care request failed.');
+  const name = error instanceof Error && /^[A-Za-z]+Error$/.test(error.name) ? error.name : 'UnknownError';
+  const code = (error as { code?: unknown })?.code;
+  console.error(`Sheba-Care request failed. type=${name}${typeof code === 'number' ? ` code=${code}` : ''}`);
   res.status(503).json({ message: 'This service is temporarily unavailable. Try again shortly.' });
 }
 
@@ -172,7 +175,7 @@ export function createAuthRouter({ accounts, sessions, findSignedInAccount, addA
   auth.post('/signup/doctor', attemptLimit, (req, res) => register(req, res, 'doctor'));
   auth.post('/signup/pharmacy', attemptLimit, (req, res) => register(req, res, 'pharmacy'));
 
-  auth.post('/login', attemptLimit, async (req, res) => {
+  async function signIn(req: Request, res: Response, role?: Role) {
     const result = login.safeParse(req.body);
     if (!result.success) {
       res.status(400).json({ message: 'Enter your email and password.' });
@@ -182,12 +185,23 @@ export function createAuthRouter({ accounts, sessions, findSignedInAccount, addA
     const [salt, storedKey] = account?.passwordHash.split(':') ?? [];
     const key = await hashPassword(result.data.password, salt ? Buffer.from(salt, 'hex') : Buffer.alloc(16));
     const expected = storedKey ? Buffer.from(storedKey, 'hex') : Buffer.alloc(64);
-    if (!account || expected.length !== key.length || !timingSafeEqual(key, expected)) {
-      res.status(401).json({ message: 'The email or password is incorrect.' });
+    if (!account || expected.length !== key.length || !timingSafeEqual(key, expected) || (role && account.role !== role)) {
+      res.status(401).json({ message: role ? 'The email or password is incorrect for this portal.' : 'The email or password is incorrect.' });
       return;
     }
     await beginSession(req, res, account);
     res.json({ account: publicAccount(account) });
+  }
+
+  // Existing API clients use the generic login; each website portal uses its scoped route.
+  auth.post('/login', attemptLimit, (req, res) => signIn(req, res));
+  auth.post('/login/:portal', attemptLimit, (req, res) => {
+    const parsed = portalRole.safeParse(req.params.portal);
+    if (!parsed.success) {
+      res.status(400).json({ message: 'Choose a valid sign-in portal.' });
+      return;
+    }
+    return signIn(req, res, parsed.data);
   });
 
   auth.get('/session', async (req, res) => {

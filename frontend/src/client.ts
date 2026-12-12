@@ -15,21 +15,25 @@ export const portalHome: Record<Role, string> = {
 
 const defaultMessage = 'We couldn’t connect. Please try again.';
 
-export async function request<T>(path: string, options?: { body?: object; signal?: AbortSignal; anonymous?: boolean }): Promise<T> {
-  const write = options?.body !== undefined;
+export async function request<T>(path: string, options?: { body?: object; method?: 'DELETE' | 'PATCH'; signal?: AbortSignal; anonymous?: boolean }): Promise<T> {
+  const write = options?.body !== undefined || options?.method !== undefined;
   const response = await fetch(`/api/v1${path}`, {
     signal: options?.signal,
     ...(write && {
-      method: 'POST',
+      method: options?.method ?? 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Sheba-Request': '1' },
-      body: JSON.stringify(options.body),
+      ...(options?.body !== undefined && { body: JSON.stringify(options.body) }),
     }),
   });
   if (response.status === 401 && options?.anonymous) return { account: null } as T;
   if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
   if (!response.ok || !data) {
-    throw new RequestError(response.status, response.status < 500 && typeof data?.message === 'string' ? data.message : defaultMessage);
+    const assistantRequest = path.startsWith('/assistant/');
+    const assistantCode = typeof data?.code === 'string' && /^AI_(?:UNAVAILABLE|CONFIGURATION|RATE_LIMIT|TIMEOUT|NETWORK|UPSTREAM|INVALID_OUTPUT|UNSAFE_OUTPUT|BLOCKED)$/.test(data.code);
+    const message = (response.status < 500 || (assistantRequest && assistantCode)) && typeof data?.message === 'string'
+      ? data.message : assistantRequest && !data ? 'Could not reach the Sheba-Care backend. Check that it is running, then retry.' : defaultMessage;
+    throw new RequestError(response.status, message);
   }
   return data as T;
 }

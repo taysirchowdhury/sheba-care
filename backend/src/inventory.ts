@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Connection } from 'mongoose';
+import type { Connection, PipelineStage } from 'mongoose';
 import type { InventoryModels } from './models.ts';
 import { applyStockCommand, inventoryCommand, InventoryError, type NewMedicine } from './stock.ts';
 
@@ -88,8 +88,7 @@ export async function changeInventory(db: Connection, models: InventoryModels, i
   }
 }
 
-export async function listPublicOffers(models: InventoryModels) {
-  return models.Offer.aggregate<{
+type PublicOffer = {
     _id: string;
     pharmacyName: string;
     brand: string;
@@ -100,7 +99,10 @@ export async function listPublicOffers(models: InventoryModels) {
     sellingUnit: string;
     pricePoisha: number;
     available: number;
-  }>([
+  };
+
+function publicOfferPipeline(models: InventoryModels, patterns: string[]): PipelineStage[] {
+  return [
     { $match: { listed: true, removed: { $ne: true }, pricePoisha: { $gt: 0 } } },
     { $sort: { productId: 1, pharmacyId: 1 } },
     { $lookup: { from: models.Product.collection.name, localField: 'productId', foreignField: '_id', as: 'product' } },
@@ -112,14 +114,53 @@ export async function listPublicOffers(models: InventoryModels) {
     { $lookup: { from: models.Pharmacy.collection.name, localField: 'pharmacyId', foreignField: '_id', as: 'pharmacy' } },
     { $unwind: '$pharmacy' },
     { $match: { 'pharmacy.active': true, 'pharmacy.verified': true } },
-    { $limit: 100 },
-    {
-      $project: {
-        _id: { $toString: '$_id' }, pharmacyName: '$pharmacy.name',
-        brand: '$product.brand', generic: '$product.generic', strength: '$product.strength',
-        form: '$product.form', packageLabel: '$product.packageLabel', sellingUnit: '$product.sellingUnit',
-        pricePoisha: 1, available: { $max: [0, { $subtract: ['$onHand', '$reserved'] }] },
+    ...(patterns.length ? [{ $match: { $expr: { $and: patterns.map(regex => ({
+      $regexMatch: {
+        input: { $concat: ['$product.brand', ' ', '$product.generic', ' ', '$product.strength', ' ', '$product.form', ' ', '$product.packageLabel'] },
+        regex, options: 'i',
       },
-    },
+    })) } } }] : []),
+  ];
+}
+
+const publicOfferProjection = {
+  _id: { $toString: '$_id' }, pharmacyName: '$pharmacy.name',
+  brand: '$product.brand', generic: '$product.generic', strength: '$product.strength',
+  form: '$product.form', packageLabel: '$product.packageLabel', sellingUnit: '$product.sellingUnit',
+  pricePoisha: 1, available: { $max: [0, { $subtract: ['$onHand', '$reserved'] }] },
+};
+
+export async function listPublicOffers(models: InventoryModels, search?: { patterns: string[]; limit: number; inStockOnly?: boolean }) {
+  return models.Offer.aggregate<PublicOffer>([
+    ...publicOfferPipeline(models, search?.patterns ?? []),
+    ...(search?.inStockOnly ? [{ $match: { $expr: { $gt: [{ $subtract: ['$onHand', '$reserved'] }, 0] } } }] : []),
+    { $limit: search?.limit ?? 100 },
+    { $project: publicOfferProjection },
   ]);
+}
+
+// Match exact product identities across different pharmacies, including separate
+// pharmacy-owned catalog entries. Group before limiting so unrelated products
+// cannot hide valid comparisons. Never compare prices for different selling units.
+export async function listComparablePublicOffers(models: InventoryModels, patterns: string[], groupLimit: number) {
+  const identity = Object.fromEntries(['brand', 'generic', 'strength', 'form', 'packageLabel', 'sellingUnit']
+    .map(field => [field, { $toLower: '$' + field }]));
+  const groups = await models.Offer.aggregate<{ offers: PublicOffer[]; count: number }>([
+    ...publicOfferPipeline(models, patterns),
+    { $project: { ...publicOfferProjection, pharmacyId: 1 } },
+    { $sort: { pricePoisha: 1, _id: 1 } },
+    { $group: { _id: { ...identity, pharmacyId: '$pharmacyId' }, offer: { $first: '$$ROOT' } } },
+    { $replaceRoot: { newRoot: '$offer' } },
+    { $group: { _id: identity, count: { $sum: 1 },
+      offers: { $topN: { n: 2, sortBy: { pricePoisha: 1, pharmacyName: 1, _id: 1 }, output: '$$ROOT' } } } },
+    { $match: { count: { $gte: 2 } } },
+    { $sort: { '_id.brand': 1, '_id.generic': 1, '_id.strength': 1, '_id.form': 1, '_id.packageLabel': 1, '_id.sellingUnit': 1 } },
+    { $limit: groupLimit + 1 },
+    { $unset: 'offers.pharmacyId' },
+    { $project: { _id: 0, count: 1, offers: 1 } },
+  ]).option({ maxTimeMS: 5000 });
+  return {
+    offers: groups.slice(0, groupLimit).flatMap(group => group.offers),
+    hasMore: groups.length > groupLimit || groups.some(group => group.count > 2),
+  };
 }

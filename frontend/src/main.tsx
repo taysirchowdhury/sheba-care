@@ -1,30 +1,17 @@
 import { useEffect } from 'react';
+import { CareHome } from './CareHome';
+import { CareDirectory } from './CareDirectory';
+import { ThemeSwitch } from './ThemeSwitch';
+import { AssistantWidget } from './AssistantWidget';
 import { createRoot } from 'react-dom/client';
-import { AccountsPage, PatientHome, ProviderHome } from './PatientAccount';
+import { AccountsPage, PatientAccount, ProviderHome, PortalMismatch } from './PatientAccount';
 import { AdminReview } from './AdminReview';
 import { MedicineOffers } from './MedicineOffers';
 import { InventoryWorkspace } from './InventoryWorkspace';
 import { portalHome, useResource, type Account, type Role } from './client';
 import './styles.css';
-
-function Landing() {
-  return (
-    <main id="main-content" className="landing">
-      <div className="landing-body">
-        <section aria-labelledby="landing-title">
-          <h1 id="landing-title">Connecting you to care.</h1>
-          <p className="intro">Check local pharmacy prices and stock before you visit. Create an account to get started with Sheba-Care.</p>
-          <a className="button" href="/signup">Create a patient account</a>
-        </section>
-        <aside className="landing-aside" aria-labelledby="portal-title">
-          <h2 id="portal-title">Provider access</h2>
-          <a className="portal-link" href="/home/doctor">Doctor portal <span aria-hidden="true">→</span></a>
-          <a className="portal-link" href="/home/pharmacy">Pharmacy portal <span aria-hidden="true">→</span></a>
-        </aside>
-      </div>
-    </main>
-  );
-}
+import './clinical-palette.css';
+import './assistant-workspace.css';
 
 function PageNotFound() {
   return <main id="main-content" className="content-narrow">
@@ -38,16 +25,19 @@ const entrance = Object.entries(portalHome).find(([role, home]) => role !== 'pat
 const applicant = path === '/home/doctor/apply' ? 'doctor' : path === '/home/pharmacy/apply' ? 'pharmacy' : undefined;
 const pharmacyView = path === '/home/pharmacy/history' ? 'history'
   : path === '/home/pharmacy/offers' ? 'offers' : undefined;
-const knownPage = ['/', '/signup', '/login', '/home', '/medicine-offers'].includes(path) || entrance || applicant || pharmacyView;
+const discoveryPage = path === '/doctors' ? 'doctor' : path === '/pharmacies' ? 'pharmacy' : undefined;
+const isCareHome = path === '/' || path === '/home';
+const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView;
 
 function App() {
   const { data, error, loading, refresh } = useResource<{ account: Account | null }>('/auth/session', true);
   const account = data?.account ?? null;
   const home = account ? portalHome[account.role] : '/';
-  const wrongPortal = account && (entrance && entrance !== account.role || path === '/home' && account.role !== 'patient' ||
-    pharmacyView && account.role !== 'pharmacy');
-  const target = data && (account && (path === '/' || path === '/login' || path === '/signup' || applicant || wrongPortal)
-    ? home : !account && path === '/home' ? '/login' : !account && pharmacyView ? portalHome.pharmacy : null);
+  const requestedRole: Role | undefined = path === '/home' || path === '/account' || path === '/login' || path === '/signup' ? 'patient'
+    : applicant ?? entrance ?? (pharmacyView ? 'pharmacy' : undefined);
+  const wrongPortal = Boolean(account && requestedRole && requestedRole !== account.role);
+  const target = data && !wrongPortal && (account && (path === '/' || path === '/login' || path === '/signup' || applicant)
+    ? home : !account && (path === '/home' || path === '/account') ? '/login' : !account && pharmacyView ? portalHome.pharmacy : null);
 
   useEffect(() => {
     if (target) window.location.replace(target);
@@ -62,42 +52,56 @@ function App() {
     (entrance === 'pharmacy' || pharmacyView);
   const title = (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
     : entrance === 'pharmacy' && pharmacyWorkspace ? 'Inventory'
-    : entrance === 'admin' ? 'Provider applications'
-    : path === '/home' ? 'My account'
+    : entrance === 'admin' && account?.role === 'admin' ? 'Provider applications'
+    : path === '/account' ? 'My account'
+    : discoveryPage === 'doctor' ? 'Find a doctor' : discoveryPage === 'pharmacy' ? 'Find a pharmacy'
     : applicant || path === '/signup' ? 'Create an account'
     : path === '/login' || entrance && !account ? 'Sign in' : 'Home';
   useEffect(() => { document.title = `${title} · Sheba-Care`; }, [title]);
 
   const skip = <a className="skip-link" href="#main-content">Skip to content</a>;
-  if (pharmacyWorkspace && !target) return <>{skip}<InventoryWorkspace account={account} view={pharmacyView ?? 'inventory'} /></>;
+  if (pharmacyWorkspace && !target && !wrongPortal) return <>{skip}<InventoryWorkspace account={account} view={pharmacyView ?? 'inventory'} /></>;
+
+  if (data && !target && !wrongPortal && !error && account?.role === 'admin' && entrance === 'admin') {
+    return <>{skip}<AdminReview account={account} /></>;
+  }
+  if (data && !target && !wrongPortal && !error && account && (entrance === 'doctor' || entrance === 'pharmacy' || pharmacyView)) {
+    return <>{skip}<ProviderHome account={account} refresh={refresh} /></>;
+  }
 
   const content = path === '/medicine-offers' ? <MedicineOffers />
+    : discoveryPage ? <CareDirectory role={discoveryPage} />
     : target || loading && !data
     ? <main id="main-content" className="content-narrow"><p role="status">Loading…</p></main>
     : error ? <main id="main-content" className="content-narrow">
       <p role="alert">{error}</p><button className="button mt-4" onClick={refresh}>Try again</button>
     </main>
-    : path === '/' ? <Landing />
+    : wrongPortal && account && requestedRole ? <PortalMismatch account={account} requestedRole={requestedRole} />
+    : isCareHome ? <CareHome />
     : path === '/signup' || applicant ? <AccountsPage mode="signup" role={applicant} />
     : path === '/login' || entrance && !account ? <AccountsPage mode="login" role={entrance} />
-    : path === '/home' && account ? <PatientHome account={account} />
-    : entrance === 'admin' && account ? <AdminReview />
-    : (entrance || pharmacyView) && account ? <ProviderHome account={account} refresh={refresh} />
+    : path === '/account' && account ? <PatientAccount account={account} />
     : <PageNotFound />;
 
   return <div className="site">{skip}
-    <header className="site-header">
+    <header className={`site-header ${isCareHome || discoveryPage || path === '/medicine-offers' || path === '/account' ? 'care-site-header' : ''}`}>
       <div className="site-bar">
         <a className="brand" href={home}><img src="/sheba-mark.svg" alt="" width="37" height="37" /><span>Sheba-Care</span></a>
-        <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm" aria-label="Main navigation">
-          <a href="/medicine-offers" aria-current={path === '/medicine-offers' ? 'page' : undefined}>Medicine offers</a>
-          {data && !target && (account
-            ? <a href={home} aria-current={path === home ? 'page' : undefined}>{account.role === 'patient' ? 'My account' : 'My workspace'}</a>
-            : path !== '/login' && path !== '/signup' && !entrance && !applicant && <a href="/login">Sign in</a>)}
-        </nav>
+        {(isCareHome || discoveryPage || path === '/medicine-offers' || path === '/account') && <nav className="care-navigation" aria-label="Care navigation">
+          <a href="/doctors" aria-current={path === '/doctors' ? 'page' : undefined}>Doctors</a>
+          <a href="/pharmacies" aria-current={path === '/pharmacies' ? 'page' : undefined}>Pharmacies</a>
+          <a href="/medicine-offers" aria-current={path === '/medicine-offers' ? 'page' : undefined}>Medicines</a>
+        </nav>}
+        <div className="site-account">
+          <ThemeSwitch />
+          {data && !target && !wrongPortal && (account
+            ? (account.role === 'patient' ? path !== '/account' : path !== home) && <a className="button secondary" href={account.role === 'patient' ? '/account' : home}>{account.role === 'patient' ? 'My account' : 'My workspace'} <span className="care-arrow" aria-hidden="true" /></a>
+            : path === '/' || path === '/medicine-offers' || discoveryPage ? <a className="button" href="/login">Sign in <span className="care-arrow" aria-hidden="true" /></a> : null)}
+        </div>
       </div>
     </header>
     {knownPage ? content : <PageNotFound />}
+    {data && !target && !wrongPortal && !error && knownPage && account?.role === 'patient' && <AssistantWidget key={account.email} />}
   </div>;
 }
 
