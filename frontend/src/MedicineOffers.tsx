@@ -17,6 +17,11 @@ export interface PublicOffer {
 }
 
 export function OfferResults({ offers, loading = false, publicView = false }: { offers: PublicOffer[]; loading?: boolean; publicView?: boolean }) {
+  const [exact, setExact] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    const keys = ['brand', 'generic', 'strength', 'form', 'packageLabel', 'sellingUnit'] as const;
+    return publicView && keys.every(key => query.has(key)) ? keys.map(key => [key, query.get(key)!] as const) : [];
+  });
   const [search, setSearch] = useState('');
   const [availability, setAvailability] = useState('all');
   const [form, setForm] = useState('');
@@ -27,6 +32,7 @@ export function OfferResults({ offers, loading = false, publicView = false }: { 
   const pharmacies = [...new Set(offers.map(offer => offer.pharmacyName))].sort();
   const term = search.trim().toLowerCase();
   const matching = offers.filter(offer =>
+    exact.every(([key, value]) => offer[key].trim().toLowerCase() === value.trim().toLowerCase()) &&
     (!form || offer.form === form) && (!pharmacy || offer.pharmacyName === pharmacy) &&
     (availability === 'all' || (availability === 'in' ? offer.available > 0 : offer.available === 0)) &&
     `${offer.brand} ${offer.strength} ${offer.generic} ${offer.form} ${offer.packageLabel} ${offer.pharmacyName}`.toLowerCase().includes(term)
@@ -34,10 +40,11 @@ export function OfferResults({ offers, loading = false, publicView = false }: { 
     ? a.pricePoisha - b.pricePoisha || a.brand.localeCompare(b.brand)
     : sort === 'stock' ? b.available - a.available || a.brand.localeCompare(b.brand)
       : `${a.brand} ${a.strength}`.localeCompare(`${b.brand} ${b.strength}`) || a.pharmacyName.localeCompare(b.pharmacyName));
-  const filtered = Boolean(term || form || pharmacy || availability !== 'all');
-  const clear = () => { setSearch(''); setForm(''); setPharmacy(''); setAvailability('all'); setSort('name'); };
+  const filtered = Boolean(exact.length || term || form || pharmacy || availability !== 'all');
+  const clear = () => { setExact([]); setSearch(''); setForm(''); setPharmacy(''); setAvailability('all'); setSort('name'); };
   return <section className={`offer-browser ${publicView ? 'offer-browser-public' : 'offer-browser-workspace'}`} aria-labelledby="listed-heading">
     <div className="offer-searchbar">
+      {exact.length > 0 && <p className="catalog-selected-filter">Exact medicine selected · <button className="text-link" onClick={clear}>Show all offers</button></p>}
       <label className="offer-search-label"><span>Search medicines</span>
         <input aria-label="Search medicine offers" type="search" placeholder="Medicine, generic name or strength"
           value={search} onChange={event => setSearch(event.target.value)} />
@@ -112,6 +119,7 @@ export function MedicineOffers() {
     <div className="offer-page-intro">
       <div><p className="eyebrow">Pharmacy listings</p><h1>Find your medicine.</h1><p>Compare prices, selling units and availability before you visit.</p></div>
       <div className="offer-page-status">
+        <a className="button secondary" href="/medicines">Medicine catalog <span className="care-arrow" aria-hidden="true" /></a>
         <span className={`connection-status ${live === true ? 'connected' : ''}`} role="status">
           {live === true ? 'Live updates' : live === false ? 'Live updates unavailable' : 'Connecting to live updates'}
         </span>

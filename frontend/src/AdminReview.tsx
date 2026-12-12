@@ -83,7 +83,7 @@ export function AdminReview({ account }: { account: Account }) {
       <a className="brand" href="/home/admin"><img src="/sheba-mark.svg" alt="" width="40" height="40" />Sheba-Care</a>
       <p className="workspace-caption">Administration</p>
       <div className="workspace-identity"><span aria-hidden="true">A</span><div><strong>{account.name}</strong><small>Administrator</small></div></div>
-      <nav aria-label="Administration navigation"><a href="/home/admin" aria-current="page">Provider applications</a></nav>
+      <nav aria-label="Administration navigation"><a href="/home/admin" aria-current="page">Provider applications</a><a href="/home/admin/catalog">Medicine catalog</a></nav>
       <div className="workspace-user"><p>{account.email}</p><SignOut /></div>
     </aside>
     <div className="workspace-content">

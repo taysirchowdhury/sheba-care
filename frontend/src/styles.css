@@ -905,3 +905,70 @@ p { color: var(--copy); margin-top: .45rem; line-height: 1.55; }
 @media (max-width: 850px) {
   [data-theme="dark"] .assistant-dock { background: var(--surface); }
 }
+
+/* F02 medicine catalog */
+.catalog-filters label { display: grid; gap: 6px; flex: 1 1 150px; color: var(--ink); font-weight: 650; font-size: .84rem; }
+.catalog-filters .catalog-search { flex: 2 1 240px; }
+.catalog-filters :is(input, select) { width: 100%; font-weight: 400; min-height: 42px; padding: 8px 10px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); border-radius: 6px; }
+.catalog-facts { display: grid; gap: 4px; margin-top: 12px; font-size: .8rem; }
+.catalog-facts div, .catalog-details div { display: flex; gap: 8px; }
+.catalog-facts dt { color: var(--copy); min-width: 56px; }
+.catalog-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; width: 100%; }
+.catalog-details div { flex-direction: column; gap: 2px; }
+.catalog-details dt { color: var(--copy); font-size: .84rem; }
+.catalog-details dd { font-weight: 650; overflow-wrap: anywhere; }
+.catalog-warning { margin: 10px 0 14px; padding: 10px 14px; border-left: 3px solid var(--warm-ink); background: var(--warm-soft); color: var(--warm-ink); border-radius: 4px; }
+.catalog-related { padding: 0; }
+.favorite-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.favorite-row h3 { font-weight: 700; }
+.admin-tabs { padding: 0; margin: 20px 0 8px; }
+.admin-tabs a { padding: 10px 7px; border-bottom: 2px solid transparent; color: var(--copy); font-size: .9rem; text-decoration: none; }
+.admin-tabs a[aria-current="page"] { color: var(--teal); border-bottom-color: var(--teal); font-weight: 680; }
+.catalog-admin-toolbar { padding: 0; margin: 16px 0; }
+.catalog-admin-toolbar .inline-label { margin: 0; }
+.catalog-form { margin-top: 14px; }
+.catalog-form label { display: grid; gap: 6px; font-weight: 650; font-size: .88rem; }
+.catalog-form input { width: 100%; font-weight: 400; }
+.catalog-history { padding: 0; margin-top: 12px; }
+
+.catalog-admin-page .listing-card, .favorite-row { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+.catalog-filters > label { min-width: 0; }
+.catalog-admin-page .catalog-admin-toolbar { flex-wrap: wrap; }
+.catalog-admin-page .catalog-form input { color: var(--ink); background: var(--surface); border-color: var(--border); }
+[data-theme="dark"] .catalog-filters :is(input,select) { color: var(--ink); background: var(--dark-field); border-color: var(--border); }
+@media (max-width: 520px) {
+  .catalog-details { grid-template-columns: 1fr; }
+  .favorite-row { flex-direction: column; align-items: flex-start; }
+  .catalog-filters { flex-wrap: wrap; }
+}
+
+/* Catalog: same visual language as the clinical directory and stock browser. */
+.catalog-workspace { display:grid;grid-template-columns:minmax(220px,255px) minmax(0,1fr);gap:24px;align-items:start; }
+.catalog-sidebar { border:1px solid var(--border);background:var(--raised-surface);border-radius:15px;padding:22px; }
+.catalog-sidebar h2 { font-size:1.2rem;font-weight:740; }
+.catalog-sidebar p { font-size:.84rem; }
+.catalog-sidebar .catalog-filters { display:grid;gap:14px;margin-top:20px; }
+.catalog-sidebar .catalog-filters label { display:grid;min-width:0; }
+.catalog-results { min-width:0; }
+.catalog-results .public-offer-grid { padding:0;gap:15px;grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr)); }
+.catalog-product-card { display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;align-items:start;background:var(--surface);border-radius:15px;transition:transform .18s,border-color .18s; }
+.catalog-product-card:hover { transform:translateY(-2px);border-color:var(--teal); }
+.catalog-product-icon { width:42px;height:42px;border-radius:12px;display:grid;place-items:center;color:var(--blue-ink);background:var(--blue-soft); }
+.catalog-product-icon svg { width:24px;height:24px; }
+.catalog-product-body { min-width:0; }
+.catalog-card-link { grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;padding-top:12px;border-top:1px solid var(--border);font-size:.86rem;font-weight:700;color:var(--teal); }
+.catalog-favorite-controls { display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,200px);gap:12px;margin:14px 0; }
+.catalog-favorite-controls label { display:grid;gap:6px;font-size:.84rem;font-weight:650; }
+.catalog-favorite-controls :is(input,select) { min-width:0;width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--ink); }
+.catalog-selected-filter { flex-basis:100%;margin:0;font-size:.84rem;color:var(--copy); }
+@media(max-width:760px) { .catalog-workspace {grid-template-columns:1fr;} .catalog-sidebar {padding:16px;} .catalog-sidebar .catalog-filters {grid-template-columns:repeat(2,minmax(0,1fr));}.catalog-sidebar .catalog-search {grid-column:1/-1;} }
+@media(max-width:420px) { .catalog-sidebar .catalog-filters,.catalog-favorite-controls {grid-template-columns:1fr;} }
+@media(prefers-reduced-motion:reduce) { .catalog-product-card { transition:none; } .catalog-product-card:hover {transform:none;} }
+
+.catalog-filter-toggle { display:none; }
+.catalog-advanced-filters { display:grid;gap:14px; }
+@media(max-width:760px) {
+ .catalog-sidebar .catalog-filters {grid-template-columns:1fr;}
+ .catalog-filter-toggle {display:flex;justify-content:space-between;}
+ .catalog-advanced-filters:not(.expanded) {display:none;}
+}

@@ -1,5 +1,6 @@
 import { ThemeSwitch } from './ThemeSwitch';
 import { useState, type FormEvent } from 'react';
+import { FavoriteMedicines } from './MedicineCatalog';
 import { CareArtwork } from './CareHero';
 import { CareIcon } from './CareHome';
 import { messageFor, portalHome, request, type Account, type Role } from './client';
@@ -140,6 +141,7 @@ export function PatientAccount({ account }: { account: Account }) {
       </div>
       <div className="patient-profile-actions"><a className="button" href="/home">Back to care</a><SignOut /></div>
     </section>
+    <FavoriteMedicines />
   </main>;
 }
 

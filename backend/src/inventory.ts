@@ -42,10 +42,10 @@ export async function changeInventory(db: Connection, models: InventoryModels, i
         }
       }
       if (action.type === 'add' || action.type === 'publish' || (action.type === 'listing' && action.listed)) {
-        const product = await models.Product.exists({
+        const product = await models.Product.updateOne({
           _id: productId, active: true, ownerPharmacyId: { $in: [null, pharmacyId] },
-        }).session(session);
-        if (!product) throw new InventoryError('missing', 'Choose an active medicine available to this pharmacy.');
+        }, { $inc: { inventoryUseRevision: 1 } }, { session });
+        if (!product.matchedCount) throw new InventoryError('missing', 'Choose an active medicine available to this pharmacy.');
       }
       const offerKey = { pharmacyId, productId };
       const offer = await models.Offer.findOne(offerKey).session(session).lean();

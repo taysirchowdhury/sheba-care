@@ -9,6 +9,7 @@ import { ensureInventoryCollections, inventoryModels } from './models.ts';
 import { listPublicOffers } from './inventory.ts';
 import { createCareDirectoryRouter } from './care-directory.ts';
 import { createAssistantRouter } from './assistant.ts';
+import { createCatalogAdminRouter, createCatalogRouter, createCatalogStore } from './catalog.ts';
 
 async function start() {
   const port = Number(process.env.PORT ?? 5000);
@@ -24,6 +25,9 @@ async function start() {
   app.use('/api/v1/provider-applications', createProviderReviewRouter(db, accounts, models));
   app.use('/api/v1/pharmacy-inventory', createOperatorInventoryRouter(db, accounts, models));
   app.use('/api/v1/assistant', await createAssistantRouter(db, accounts, models));
+  const catalog = await createCatalogStore(db, models);
+  app.use('/api/v1/catalog', createCatalogRouter(accounts, models, catalog));
+  app.use('/api/v1/catalog-admin', createCatalogAdminRouter(db, accounts, models, catalog));
 
   app.get('/api/v1/health', async (_req, res) => {
     try {
