@@ -39,6 +39,7 @@ export const actionLabel = {
   listing: 'Listing changed',
   clear: 'Stock cleared',
   remove: 'Medicine removed',
+  'pickup-reservation': 'Pickup stock reserved',
 };
 
 export type Action = keyof typeof actionLabel;

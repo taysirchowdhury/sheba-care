@@ -23,7 +23,7 @@ export function CareDirectory({ role }: { role: 'doctor' | 'pharmacy' }) {
     <div className="offer-page-intro directory-intro">
       <div><p className="eyebrow">Care directory</p><h1>{doctor ? 'Find a doctor.' : 'Find a pharmacy.'}</h1>
         <p>{doctor ? 'Explore approved doctors by name, practice or area.' : 'Explore participating pharmacies by name or area.'}</p></div>
-      <span className="directory-hero-icon"><CareIcon kind={role} /></span>
+      {doctor ? <span className="directory-hero-icon"><CareIcon kind={role} /></span> : <a className="button secondary" href="/pharmacy-pickup">Order for pickup <span className="care-arrow" aria-hidden="true" /></a>}
     </div>
     <section aria-labelledby="directory-heading" className="directory-listings">
       <form className="directory-search" onSubmit={submit}>

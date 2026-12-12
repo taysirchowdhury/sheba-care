@@ -11,7 +11,7 @@ const operatorCommand = inventoryCommand.omit({ actorId: true, pharmacyId: true 
 const day = z.iso.date().optional();
 const historyQuery = z.object({
   product: inventoryKey.optional(),
-  action: z.enum(inventoryActions).optional(),
+  action: z.enum([...inventoryActions, 'pickup-reservation']).optional(),
   from: day,
   to: day,
   order: z.enum(['newest', 'oldest']).default('newest'),
@@ -115,7 +115,7 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
     const names = new Map(accounts.map(account => [account._id.toString(), account.name]));
     res.json({
       movements: items.map(({ actorId, productId, ...row }) => ({
-        ...row, productId, product: catalog.get(productId), operator: names.get(actorId) ?? 'Pharmacy operator',
+        ...row, productId, product: catalog.get(productId), operator: row.action.type === 'pickup-reservation' ? 'Pickup order' : names.get(actorId) ?? 'Pharmacy operator',
       })),
       hasMore: rows.length > pageSize,
     });

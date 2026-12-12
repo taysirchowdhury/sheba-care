@@ -9,6 +9,7 @@ import { ensureInventoryCollections, inventoryModels } from './models.ts';
 import { listPublicOffers } from './inventory.ts';
 import { createCareDirectoryRouter } from './care-directory.ts';
 import { createAssistantRouter } from './assistant.ts';
+import { createCartRouter, createPharmacyDiscoveryRouter, createPharmacyPickupRouter, createPickupOrderRouter, createPickupStore } from './pickup.ts';
 import { createCatalogAdminRouter, createCatalogRouter, createCatalogStore } from './catalog.ts';
 
 async function start() {
@@ -28,6 +29,11 @@ async function start() {
   const catalog = await createCatalogStore(db, models);
   app.use('/api/v1/catalog', createCatalogRouter(accounts, models, catalog));
   app.use('/api/v1/catalog-admin', createCatalogAdminRouter(db, accounts, models, catalog));
+  const pickup = await createPickupStore(db, models, accounts);
+  app.use('/api/v1/pharmacies', createPharmacyDiscoveryRouter(pickup));
+  app.use('/api/v1/cart', createCartRouter(pickup));
+  app.use('/api/v1/pickup-orders', createPickupOrderRouter(pickup));
+  app.use('/api/v1/pharmacy-pickup', createPharmacyPickupRouter(pickup));
 
   app.get('/api/v1/health', async (_req, res) => {
     try {
@@ -53,7 +59,7 @@ async function start() {
   let liveUpdatesAvailable = true;
   sockets.on('connection', socket => socket.emit('medicine-offers:live', liveUpdatesAvailable));
   const stream = db.db!.watch([{ $match: { 'ns.coll': { $in: [
-    models.Offer.collection.name, models.Product.collection.name, models.Pharmacy.collection.name,
+    models.Offer.collection.name, models.Product.collection.name, models.Pharmacy.collection.name, pickup.Settings.collection.name,
   ] }, operationType: { $in: ['insert', 'update', 'replace', 'delete'] } } }]);
   stream.on('change', () => sockets.emit('medicine-offers:changed'));
   stream.on('error', () => {

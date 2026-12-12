@@ -33,16 +33,18 @@ export async function request<T>(path: string, options?: { body?: object; method
     const assistantCode = typeof data?.code === 'string' && /^AI_(?:UNAVAILABLE|CONFIGURATION|RATE_LIMIT|TIMEOUT|NETWORK|UPSTREAM|INVALID_OUTPUT|UNSAFE_OUTPUT|BLOCKED)$/.test(data.code);
     const message = (response.status < 500 || (assistantRequest && assistantCode)) && typeof data?.message === 'string'
       ? data.message : assistantRequest && !data ? 'Could not reach the Sheba-Care backend. Check that it is running, then retry.' : defaultMessage;
-    throw new RequestError(response.status, message);
+    throw new RequestError(response.status, message, typeof data?.code === 'string' ? data.code : undefined);
   }
   return data as T;
 }
 
 export class RequestError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 

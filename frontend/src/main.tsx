@@ -10,6 +10,7 @@ import { MedicineOffers } from './MedicineOffers';
 import { InventoryWorkspace } from './InventoryWorkspace';
 import { MedicineCatalog, MedicineDetails } from './MedicineCatalog';
 import { CatalogAdmin } from './CatalogAdmin';
+import { CartPage, MyOrders, PharmacyFinder, PharmacyPage } from './PickupPages';
 import { portalHome, useResource, type Account, type Role } from './client';
 import './styles.css';
 import './clinical-palette.css';
@@ -26,23 +27,26 @@ const path = window.location.pathname.replace(/\/+$/, '') || '/';
 const entrance = Object.entries(portalHome).find(([role, home]) => role !== 'patient' && path === home)?.[0] as Role | undefined;
 const applicant = path === '/home/doctor/apply' ? 'doctor' : path === '/home/pharmacy/apply' ? 'pharmacy' : undefined;
 const pharmacyView = path === '/home/pharmacy/history' ? 'history'
-  : path === '/home/pharmacy/offers' ? 'offers' : undefined;
+  : path === '/home/pharmacy/offers' ? 'offers' : path === '/home/pharmacy/pickup' ? 'pickup' : undefined;
 const discoveryPage = path === '/doctors' ? 'doctor' : path === '/pharmacies' ? 'pharmacy' : undefined;
 const isCareHome = path === '/' || path === '/home';
 const medicineId = path.match(/^\/medicines\/([a-zA-Z0-9-]{1,100})$/)?.[1];
 const adminCatalog = path === '/home/admin/catalog';
+const pharmacyId = path.match(/^\/pharmacies\/([a-zA-Z0-9-]{1,100})$/)?.[1];
+const patientPickup = path === '/cart' || path === '/orders';
+const pickupPage = path === '/pharmacy-pickup' || Boolean(pharmacyId) || patientPickup;
 const medicinePage = path === '/medicine-offers' || path === '/medicines' || Boolean(medicineId);
-const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView || medicinePage || adminCatalog;
+const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView || medicinePage || adminCatalog || pickupPage;
 
 function App() {
   const { data, error, loading, refresh } = useResource<{ account: Account | null }>('/auth/session', true);
   const account = data?.account ?? null;
   const home = account ? portalHome[account.role] : '/';
-  const requestedRole: Role | undefined = path === '/home' || path === '/account' || path === '/login' || path === '/signup' ? 'patient'
+  const requestedRole: Role | undefined = patientPickup || path === '/home' || path === '/account' || path === '/login' || path === '/signup' ? 'patient'
     : applicant ?? entrance ?? (pharmacyView ? 'pharmacy' : adminCatalog ? 'admin' : undefined);
   const wrongPortal = Boolean(account && requestedRole && requestedRole !== account.role);
   const target = data && !wrongPortal && (account && (path === '/' || path === '/login' || path === '/signup' || applicant)
-    ? home : !account && (path === '/home' || path === '/account') ? '/login' : !account && pharmacyView ? portalHome.pharmacy : !account && adminCatalog ? portalHome.admin : null);
+    ? home : !account && (path === '/home' || path === '/account' || patientPickup) ? '/login' : !account && pharmacyView ? portalHome.pharmacy : !account && adminCatalog ? portalHome.admin : null);
 
   useEffect(() => {
     if (target) window.location.replace(target);
@@ -55,7 +59,7 @@ function App() {
 
   const pharmacyWorkspace = account?.role === 'pharmacy' && account.provider?.status === 'approved' &&
     (entrance === 'pharmacy' || pharmacyView);
-  const title = path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
+  const title = patientPickup ? (path === '/cart' ? 'Your cart' : 'My orders') : pharmacyView === 'pickup' ? 'Pickup settings' : pickupPage ? 'Pharmacy pickup' : path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
     : entrance === 'pharmacy' && pharmacyWorkspace ? 'Inventory'
     : entrance === 'admin' && account?.role === 'admin' ? 'Provider applications'
     : path === '/account' ? 'My account'
@@ -77,6 +81,8 @@ function App() {
   const content = path === '/medicine-offers' ? <MedicineOffers />
     : path === '/medicines' ? <MedicineCatalog />
     : medicineId ? <MedicineDetails id={medicineId} account={account} />
+    : path === '/pharmacy-pickup' ? <PharmacyFinder />
+    : pharmacyId ? <PharmacyPage id={pharmacyId} account={account} />
     : discoveryPage ? <CareDirectory role={discoveryPage} />
     : target || loading && !data
     ? <main id="main-content" className="content-narrow"><p role="status">Loading…</p></main>
@@ -88,22 +94,25 @@ function App() {
     : path === '/signup' || applicant ? <AccountsPage mode="signup" role={applicant} />
     : path === '/login' || entrance && !account ? <AccountsPage mode="login" role={entrance} />
     : path === '/account' && account ? <PatientAccount account={account} />
+    : path === '/cart' && account?.role === 'patient' ? <CartPage />
+    : path === '/orders' && account?.role === 'patient' ? <MyOrders />
     : <PageNotFound />;
 
   return <div className="site">{skip}
-    <header className={`site-header ${isCareHome || discoveryPage || medicinePage || path === '/account' ? 'care-site-header' : ''}`}>
+    <header className={`site-header ${isCareHome || discoveryPage || medicinePage || pickupPage || path === '/account' ? 'care-site-header' : ''}`}>
       <div className="site-bar">
         <a className="brand" href={home}><img src="/sheba-mark.svg" alt="" width="37" height="37" /><span>Sheba-Care</span></a>
-        {(isCareHome || discoveryPage || medicinePage || path === '/account') && <nav className="care-navigation" aria-label="Care navigation">
+        {(isCareHome || discoveryPage || medicinePage || pickupPage || path === '/account') && <nav className="care-navigation" aria-label="Care navigation">
           <a href="/doctors" aria-current={path === '/doctors' ? 'page' : undefined}>Doctors</a>
-          <a href="/pharmacies" aria-current={path === '/pharmacies' ? 'page' : undefined}>Pharmacies</a>
+          <a href="/pharmacies" aria-current={path === '/pharmacies' || pickupPage && !patientPickup ? 'page' : undefined}>Pharmacies</a>
           <a href="/medicine-offers" aria-current={medicinePage ? 'page' : undefined}>Medicines</a>
         </nav>}
         <div className="site-account">
           <ThemeSwitch />
+          {account?.role === 'patient' && !wrongPortal && <a className="button secondary care-cart-link" href="/cart" aria-label="Cart" aria-current={path === '/cart' ? 'page' : undefined}><svg className="care-cart-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h3l2.4 12h12.5l2-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="19" cy="20" r="1"/></svg><span>Cart</span></a>}
           {data && !target && !wrongPortal && (account
-            ? (account.role === 'patient' ? path !== '/account' : path !== home) && <a className="button secondary" href={account.role === 'patient' ? '/account' : home}>{account.role === 'patient' ? 'My account' : 'My workspace'} <span className="care-arrow" aria-hidden="true" /></a>
-            : path === '/' || medicinePage || discoveryPage ? <a className="button" href="/login">Sign in <span className="care-arrow" aria-hidden="true" /></a> : null)}
+            ? (account.role === 'patient' ? path !== '/account' : path !== home) && <a className="button secondary care-account-link" aria-label={account.role === 'patient' ? 'My account' : 'My workspace'} href={account.role === 'patient' ? '/account' : home}><svg className="care-account-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v2"/></svg><span>{account.role === 'patient' ? 'My account' : 'My workspace'}</span> <span className="care-arrow" aria-hidden="true" /></a>
+            : path === '/' || medicinePage || discoveryPage || pickupPage ? <a className="button" href="/login">Sign in <span className="care-arrow" aria-hidden="true" /></a> : null)}
         </div>
       </div>
     </header>

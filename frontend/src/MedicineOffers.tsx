@@ -119,6 +119,7 @@ export function MedicineOffers() {
     <div className="offer-page-intro">
       <div><p className="eyebrow">Pharmacy listings</p><h1>Find your medicine.</h1><p>Compare prices, selling units and availability before you visit.</p></div>
       <div className="offer-page-status">
+        <a className="button secondary" href="/pharmacy-pickup">Order for pickup</a>
         <a className="button secondary" href="/medicines">Medicine catalog <span className="care-arrow" aria-hidden="true" /></a>
         <span className={`connection-status ${live === true ? 'connected' : ''}`} role="status">
           {live === true ? 'Live updates' : live === false ? 'Live updates unavailable' : 'Connecting to live updates'}

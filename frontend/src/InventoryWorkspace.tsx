@@ -2,6 +2,7 @@ import { ThemeSwitch } from './ThemeSwitch';
 import { useState } from 'react';
 import { useResource, portalHome, type Account } from './client';
 import { InventoryDrawer } from './InventoryDrawer';
+import { PickupSettingsPanel } from './PickupSettings';
 import { InventoryHistory } from './InventoryHistory';
 import { OfferResults } from './MedicineOffers';
 import { SignOut } from './PatientAccount';
@@ -122,12 +123,12 @@ function StockTable({ data, manage }: { data: PharmacyInventory; manage: (row: R
   </section>;
 }
 
-export function InventoryWorkspace({ account, view }: { account: Account; view: 'inventory' | 'history' | 'offers' }) {
+export function InventoryWorkspace({ account, view }: { account: Account; view: 'inventory' | 'history' | 'offers' | 'pickup' }) {
   const history = view === 'history';
   const { data, error, loading, refresh } = useResource<PharmacyInventory>('/pharmacy-inventory');
   const [drawer, setDrawer] = useState<'add' | Row | null>(null);
   const [notice, setNotice] = useState('');
-  const title = history ? 'Movement history' : view === 'offers' ? 'Medicine offers' : 'Inventory';
+  const title = view === 'pickup' ? 'Pickup settings' : history ? 'Movement history' : view === 'offers' ? 'Medicine offers' : 'Inventory';
   const identity = account.provider;
   const existingOffers = new Map(data?.offers.map(offer => [offer.productId, offer]));
   const choices = data?.products.flatMap(product => {
@@ -157,6 +158,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
         <a href={inventoryPath} aria-current={view === 'inventory' ? 'page' : undefined}>Inventory</a>
         <a href={historyPath} aria-current={history ? 'page' : undefined}>Movement history</a>
         <a href={offersPath} aria-current={view === 'offers' ? 'page' : undefined}>Medicine offers</a>
+        <a href="/home/pharmacy/pickup" aria-current={view === 'pickup' ? 'page' : undefined}>Pickup &amp; orders</a>
       </nav>
       <div className="workspace-user"><p>{account.name}</p><SignOut /></div>
     </aside>
@@ -165,7 +167,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
       <main id="main-content" className="inventory-main">
         <div className="page-heading">
           <div><p className="eyebrow">Stock &amp; availability</p><h1>{title}</h1>
-            <p>{history ? 'Stock movements and price changes.' : view === 'offers'
+            <p>{view === 'pickup' ? 'Manage pickup availability and incoming orders.' : history ? 'Stock movements and price changes.' : view === 'offers'
               ? identity?.organization : 'Medicine listings, stock and pricing.'}</p></div>
           {view === 'inventory' && data && !error && <button className="button"
             onClick={() => { setNotice(''); setDrawer('add'); }}>＋ Add medicine</button>}
@@ -173,7 +175,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
         {notice && <p className="inventory-notice" role="status">{notice}</p>}
         {error && <p className="message" role="alert">{error} <button className="text-link ml-2" onClick={refresh}>Try again</button></p>}
         {loading && !data && <p role="status">Loading inventory…</p>}
-        {!error && data && <>
+        {view === 'pickup' ? <PickupSettingsPanel /> : !error && data && <>
           <StockMetrics offers={activeOffers} />
           {history ? <InventoryHistory products={data.products} /> : view === 'offers' ? <OfferResults offers={offered} />
             : <StockTable data={{ products: data.products, offers: activeOffers }}

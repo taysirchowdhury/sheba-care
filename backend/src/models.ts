@@ -16,7 +16,7 @@ interface Product {
   revision?: number;
   inventoryUseRevision?: number;
 }
-interface Pharmacy { _id: string; name: string; verified: boolean; active: boolean }
+interface Pharmacy { _id: string; name: string; verified: boolean; active: boolean; checkoutEpoch?: number }
 interface Membership { actorId: string; pharmacyId: string; active: boolean }
 interface Offer extends Balance { pharmacyId: string; productId: string; updatedAt: Date }
 interface Movement {
@@ -24,7 +24,7 @@ interface Movement {
   pharmacyId: string;
   productId: string;
   actorId: string;
-  action: InventoryCommand['action'];
+  action: InventoryCommand['action'] | { type: 'pickup-reservation'; units: number; reference: string };
   before: Balance | null;
   after: Balance;
   occurredAt: Date;
@@ -64,6 +64,7 @@ const pharmacy = new Schema<Pharmacy>({
   _id: String,
   name: { type: String, required: true },
   verified: { type: Boolean, required: true },
+  checkoutEpoch: Number,
   active: { type: Boolean, required: true },
 });
 
