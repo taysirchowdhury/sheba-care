@@ -1,0 +1,18 @@
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Figtree:wght@400;600;700&display=swap");
+
+.sheba { --ink:#102a2c; --teal:#0b6e69; --mist:#eef5f3; --sun:#ffb23e; background:var(--mist); color:var(--ink); font-family:Figtree,system-ui,sans-serif; }
+.sheba h1 { font-family:"Bricolage Grotesque",Figtree,sans-serif; line-height:1.05; }
+.sheba-hero { color:#fff; background:repeating-radial-gradient(circle at 92% 50%, transparent 0 47px, rgb(255 255 255/.09) 48px 49px), var(--teal); border-radius:0 0 2rem 2rem; }
+.sheba .field { background:#fff; color:var(--ink); border:1.5px solid #c5dad6; border-radius:.75rem; padding:.7rem .9rem; }
+.sheba .btn { border-radius:.75rem; padding:.7rem 1.2rem; font-weight:700; }
+.sheba .btn-accent { background:var(--sun); color:var(--ink); }
+.sheba .btn-dark { background:var(--ink); color:#fff; }
+.sheba .btn-ghost { border:1.5px solid rgb(255 255 255/.6); }
+.sheba .chip { border:1.5px solid var(--teal); border-radius:99px; padding:.3rem .9rem; }
+.sheba .chip[aria-pressed="true"] { background:var(--teal); color:#fff; }
+.sheba button:disabled { opacity:.45; cursor:not-allowed; }
+.sheba .card { background:#fff; border:2px solid transparent; border-radius:1.25rem; padding:1rem; }
+.sheba .card-active { border-color:var(--teal); }
+.sheba .ring { width:3.75rem; height:3.75rem; flex:none; display:grid; place-content:center; text-align:center; line-height:1; border-radius:50%; border:2px solid var(--teal); box-shadow:0 0 0 4px #fff, 0 0 0 5px #b5d5cf; }
+.sheba .ring span { font-size:.7rem; }
+.sheba :focus-visible { outline:3px solid var(--sun); outline-offset:2px; }
