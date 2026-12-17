@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { CareHome } from './CareHome';
 import { CareDirectory } from './CareDirectory';
+import { DoctorDiscovery } from './DoctorDiscovery';
 import { ThemeSwitch } from './ThemeSwitch';
 import { AssistantWidget } from './AssistantWidget';
 import { createRoot } from 'react-dom/client';
@@ -15,6 +16,7 @@ import { portalHome, useResource, type Account, type Role } from './client';
 import './styles.css';
 import './clinical-palette.css';
 import './assistant-workspace.css';
+import './doctor-discovery.css';
 
 function PageNotFound() {
   return <main id="main-content" className="content-narrow">
@@ -28,6 +30,7 @@ const entrance = Object.entries(portalHome).find(([role, home]) => role !== 'pat
 const applicant = path === '/home/doctor/apply' ? 'doctor' : path === '/home/pharmacy/apply' ? 'pharmacy' : undefined;
 const pharmacyView = path === '/home/pharmacy/history' ? 'history'
   : path === '/home/pharmacy/offers' ? 'offers' : path === '/home/pharmacy/pickup' ? 'pickup' : undefined;
+const doctorPractice = path === '/home/doctor/practice';
 const discoveryPage = path === '/doctors' ? 'doctor' : path === '/pharmacies' ? 'pharmacy' : undefined;
 const isCareHome = path === '/' || path === '/home';
 const medicineId = path.match(/^\/medicines\/([a-zA-Z0-9-]{1,100})$/)?.[1];
@@ -36,17 +39,17 @@ const pharmacyId = path.match(/^\/pharmacies\/([a-zA-Z0-9-]{1,100})$/)?.[1];
 const patientPickup = path === '/cart' || path === '/orders';
 const pickupPage = path === '/pharmacy-pickup' || Boolean(pharmacyId) || patientPickup;
 const medicinePage = path === '/medicine-offers' || path === '/medicines' || Boolean(medicineId);
-const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView || medicinePage || adminCatalog || pickupPage;
+const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView || doctorPractice || medicinePage || adminCatalog || pickupPage;
 
 function App() {
   const { data, error, loading, refresh } = useResource<{ account: Account | null }>('/auth/session', true);
   const account = data?.account ?? null;
   const home = account ? portalHome[account.role] : '/';
   const requestedRole: Role | undefined = patientPickup || path === '/home' || path === '/account' || path === '/login' || path === '/signup' ? 'patient'
-    : applicant ?? entrance ?? (pharmacyView ? 'pharmacy' : adminCatalog ? 'admin' : undefined);
+    : applicant ?? entrance ?? (doctorPractice ? 'doctor' : pharmacyView ? 'pharmacy' : adminCatalog ? 'admin' : undefined);
   const wrongPortal = Boolean(account && requestedRole && requestedRole !== account.role);
   const target = data && !wrongPortal && (account && (path === '/' || path === '/login' || path === '/signup' || applicant)
-    ? home : !account && (path === '/home' || path === '/account' || patientPickup) ? '/login' : !account && pharmacyView ? portalHome.pharmacy : !account && adminCatalog ? portalHome.admin : null);
+    ? home : !account && (path === '/home' || path === '/account' || patientPickup) ? '/login' : !account && doctorPractice ? portalHome.doctor : !account && pharmacyView ? portalHome.pharmacy : !account && adminCatalog ? portalHome.admin : null);
 
   useEffect(() => {
     if (target) window.location.replace(target);
@@ -62,6 +65,7 @@ function App() {
   const title = patientPickup ? (path === '/cart' ? 'Your cart' : 'My orders') : pharmacyView === 'pickup' ? 'Pickup settings' : pickupPage ? 'Pharmacy pickup' : path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
     : entrance === 'pharmacy' && pharmacyWorkspace ? 'Inventory'
     : entrance === 'admin' && account?.role === 'admin' ? 'Provider applications'
+    : doctorPractice ? 'Practice listing'
     : path === '/account' ? 'My account'
     : discoveryPage === 'doctor' ? 'Find a doctor' : discoveryPage === 'pharmacy' ? 'Find a pharmacy'
     : applicant || path === '/signup' ? 'Create an account'
@@ -74,8 +78,8 @@ function App() {
   if (data && !target && !wrongPortal && !error && account?.role === 'admin' && (entrance === 'admin' || adminCatalog)) {
     return <>{skip}{adminCatalog ? <CatalogAdmin account={account} /> : <AdminReview account={account} />}</>;
   }
-  if (data && !target && !wrongPortal && !error && account && (entrance === 'doctor' || entrance === 'pharmacy' || pharmacyView)) {
-    return <>{skip}<ProviderHome account={account} refresh={refresh} /></>;
+  if (data && !target && !wrongPortal && !error && account && (entrance === 'doctor' || doctorPractice || entrance === 'pharmacy' || pharmacyView)) {
+    return <>{skip}<ProviderHome account={account} refresh={refresh} viewPractice={doctorPractice} /></>;
   }
 
   const content = path === '/medicine-offers' ? <MedicineOffers />
@@ -83,7 +87,8 @@ function App() {
     : medicineId ? <MedicineDetails id={medicineId} account={account} />
     : path === '/pharmacy-pickup' ? <PharmacyFinder />
     : pharmacyId ? <PharmacyPage id={pharmacyId} account={account} />
-    : discoveryPage ? <CareDirectory role={discoveryPage} />
+    : discoveryPage === 'doctor' ? <DoctorDiscovery />
+    : discoveryPage === 'pharmacy' ? <CareDirectory role="pharmacy" />
     : target || loading && !data
     ? <main id="main-content" className="content-narrow"><p role="status">Loading…</p></main>
     : error ? <main id="main-content" className="content-narrow">

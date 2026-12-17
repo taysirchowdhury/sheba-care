@@ -4,6 +4,7 @@ import { Router, json, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { Schema, type Connection } from 'mongoose';
 import { z } from 'zod';
+import { doctorPracticeSchema, type DoctorPractice } from './doctor-practice-model.ts';
 
 const deriveKey = promisify(scrypt) as (
   password: string, salt: Buffer, size: number, options: { N: number; r: number; p: number; maxmem: number }
@@ -28,7 +29,7 @@ interface Review { status: ReviewStatus; reason: string; reviewerId: string; at:
 interface Provider {
   organization: string; location: string; registration: string; status: ReviewStatus; reviews: Review[];
 }
-interface Account { name: string; email: string; passwordHash: string; role: Role; provider?: Provider }
+interface Account { name: string; email: string; passwordHash: string; role: Role; provider?: Provider; doctorPractice?: DoctorPractice }
 const reviewSchema = new Schema<Review>({
   status: String, reason: String, reviewerId: String, at: Date,
 }, { _id: false });
@@ -47,10 +48,12 @@ const accountSchema = new Schema<Account>({
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['patient', 'doctor', 'pharmacy', 'admin'], required: true },
   provider: providerSchema,
+  doctorPractice: doctorPracticeSchema,
 }, { timestamps: true });
 accountSchema.index({ role: 1, 'provider.registration': 1 }, {
   unique: true, partialFilterExpression: { 'provider.registration': { $type: 'string' } },
 });
+accountSchema.index({ 'doctorPractice.location': '2dsphere' });
 const sessionSchema = new Schema<Session>({
   _id: { type: String, required: true },
   accountId: { type: String, required: true },

@@ -20,6 +20,12 @@ test('care directory returns only approved public listings and supports literal 
     await ensureInventoryCollections(models);
     const makeProvider = (i: number, role: 'doctor' | 'pharmacy', status: 'pending' | 'approved' | 'suspended') => ({
       name: `Provider ${i}`, email: `directory-${i}@example.test`, passwordHash: 'unused-test-hash', role,
+      ...(role === 'doctor' && { doctorPractice: {
+        clinic: `Practice ${String(i).padStart(3, '0')}`, specialty: 'Dermatology', area: 'Dhaka (Central)',
+        address: 'Practice address, Dhaka (Central)', feePoisha: 0, active: true, revision: 1,
+        location: { type: 'Point', coordinates: [90.39, 23.75] }, confirmedAddress: 'Test address',
+        matchKind: 'building', updatedAt: new Date(),
+      } }),
       provider: { organization: `Practice ${String(i).padStart(3, '0')}`, location: 'Dhaka (Central)', registration: `TEST-${i}`, status, reviews: [] },
     });
     await store.accounts.insertMany(Array.from({ length: 25 }, (_, i) => makeProvider(i, 'doctor', 'approved')));

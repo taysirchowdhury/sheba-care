@@ -19,9 +19,12 @@ export async function listCareDirectory(store: AccountStore, models: InventoryMo
   const pipeline: PipelineStage[] = [
       { $match: {
         role, 'provider.status': 'approved',
+        ...(role === 'doctor' && { 'doctorPractice.active': true }),
         ...(search ? { $or: [
-          { 'provider.organization': pattern }, { 'provider.location': pattern },
-          ...(role === 'doctor' ? [{ name: pattern }] : []),
+          ...(role === 'doctor' ? [
+            { name: pattern }, { 'doctorPractice.clinic': pattern },
+            { 'doctorPractice.specialty': pattern }, { 'doctorPractice.area': pattern }, { 'doctorPractice.address': pattern },
+          ] : [{ 'provider.organization': pattern }, { 'provider.location': pattern }]),
         ] } : {}),
       } },
       ...(role === 'pharmacy' ? [
@@ -31,20 +34,20 @@ export async function listCareDirectory(store: AccountStore, models: InventoryMo
         } },
         { $match: { pharmacy: { $elemMatch: { active: true, verified: true } } } },
       ] as PipelineStage[] : []),
-      { $sort: { 'provider.organization': 1, _id: 1 } },
+      { $sort: { [role === 'doctor' ? 'doctorPractice.clinic' : 'provider.organization']: 1, _id: 1 } },
       { $skip: (page - 1) * limit },
       { $limit: limit + 1 },
       { $project: {
         _id: 0, id: { $toString: '$_id' },
         name: role === 'doctor' ? '$name' : '$provider.organization',
-        organization: '$provider.organization', location: '$provider.location',
+        organization: role === 'doctor' ? '$doctorPractice.clinic' : '$provider.organization',
+        location: role === 'doctor' ? '$doctorPractice.address' : '$provider.location',
       } },
     ];
   return store.accounts.aggregate<DirectoryListing>(pipeline).option({ maxTimeMS: 5000 });
 }
 
-// A read-only view of the approved provider foundation. The team's F03/F05
-// discovery modules can replace this adapter without changing patient accounts.
+// Lightweight approved listings for the directory API and the patient assistant.
 export function createCareDirectoryRouter(store: AccountStore, models: InventoryModels) {
   const router = Router();
   router.get('/', async (req, res) => {
