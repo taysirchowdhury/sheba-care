@@ -7,6 +7,7 @@ import { createOperatorInventoryRouter } from './operator-inventory.ts';
 import { createProviderReviewRouter } from './providers.ts';
 import { ensureInventoryCollections, inventoryModels } from './models.ts';
 import { listPublicOffers } from './inventory.ts';
+import { createDoctorDiscovery } from './doctor-practice.ts';
 import { createCareDirectoryRouter } from './care-directory.ts';
 import { createAssistantRouter } from './assistant.ts';
 import { createCartRouter, createPharmacyDiscoveryRouter, createPharmacyPickupRouter, createPickupOrderRouter, createPickupStore } from './pickup.ts';
@@ -23,6 +24,9 @@ async function start() {
   await ensureInventoryCollections(models);
   app.use('/api/v1/auth', createAuthRouter(accounts));
   app.use('/api/v1/care-directory', createCareDirectoryRouter(accounts, models));
+  const doctorDiscovery = await createDoctorDiscovery(db, accounts);
+  app.use('/api/v1/doctor-directory', doctorDiscovery.directory);
+  app.use('/api/v1/doctor-practice', doctorDiscovery.practice);
   app.use('/api/v1/provider-applications', createProviderReviewRouter(db, accounts, models));
   app.use('/api/v1/pharmacy-inventory', createOperatorInventoryRouter(db, accounts, models));
   app.use('/api/v1/assistant', await createAssistantRouter(db, accounts, models));
