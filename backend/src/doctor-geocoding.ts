@@ -26,7 +26,19 @@ const geoapifyResult = z.object({
   country_code: z.literal('bd'),
 });
 
-export type FindPlaces = (text: string, mode: 'practice' | 'area') => Promise<PlaceMatch[]>;
+export type FindPlaces = (text: string, mode: 'practice' | 'area', area?: string) => Promise<PlaceMatch[]>;
+export type ConfirmMapPoint = (point: Pick<PlaceMatch, 'latitude' | 'longitude'>, area: string) => Promise<PlaceMatch>;
+export type GetMapTile = (zoom: number, x: number, y: number) => Promise<{ bytes: Buffer; type: string }>;
+
+function normalizeArea(value: string) {
+  return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+}
+
+export function matchesPracticeArea(label: string, area: string) {
+  const words = ` ${normalizeArea(label)} `;
+  const parts = area.split(',').map(normalizeArea).filter(part => part && part !== 'bangladesh');
+  return parts.length > 0 && parts.every(part => words.includes(` ${part} `));
+}
 export type GetPracticeMap = (point: PlaceMatch) => Promise<{ bytes: Buffer; type: string }>;
 
 function apiKey() {
@@ -47,7 +59,7 @@ async function geoapify(url: URL) {
   }
 }
 
-export function parsePlaceMatches(payload: unknown, mode: 'practice' | 'area'): PlaceMatch[] {
+export function parsePlaceMatches(payload: unknown, mode: 'practice' | 'area', practiceArea?: string): PlaceMatch[] {
   const envelope = z.object({ results: z.array(z.unknown()).max(20) }).safeParse(payload);
   if (!envelope.success) throw new DoctorDiscoveryError(503, 'The location service returned an invalid response.');
   const supported = mode === 'practice' ? addressTypes : areaTypes;
@@ -56,6 +68,7 @@ export function parsePlaceMatches(payload: unknown, mode: 'practice' | 'area'): 
     const result = geoapifyResult.safeParse(item);
     if (!result.success || !supported.has(result.data.result_type)) continue;
     const { formatted: label, lat: latitude, lon: longitude, result_type: kind } = result.data;
+    if (practiceArea && !matchesPracticeArea(label, practiceArea)) continue;
     if (!matches.some(match => match.latitude === latitude && match.longitude === longitude)) {
       matches.push({ label, latitude, longitude, kind });
     }
@@ -63,11 +76,11 @@ export function parsePlaceMatches(payload: unknown, mode: 'practice' | 'area'): 
   return matches.slice(0, 5);
 }
 
-export const findPlaces: FindPlaces = async (text, mode) => {
+export const findPlaces: FindPlaces = async (text, mode, area) => {
   const url = new URL('https://api.geoapify.com/v1/geocode/search');
   url.search = new URLSearchParams({ text, format: 'json', filter: 'countrycode:bd', limit: '8', lang: 'en' }).toString();
   const response = await geoapify(url);
-  return parsePlaceMatches(await response.json().catch(() => null), mode);
+  return parsePlaceMatches(await response.json().catch(() => null), mode, area);
 };
 
 export const getPracticeMap: GetPracticeMap = async ({ latitude, longitude, kind }) => {
@@ -82,5 +95,33 @@ export const getPracticeMap: GetPracticeMap = async ({ latitude, longitude, kind
   if (type !== 'image/png') throw new DoctorDiscoveryError(503, 'The map preview is temporarily unavailable.');
   const bytes = Buffer.from(await response.arrayBuffer());
   if (!bytes.length || bytes.length > 2_000_000) throw new DoctorDiscoveryError(503, 'The map preview is temporarily unavailable.');
+  return { bytes, type };
+};
+
+export const confirmMapPoint: ConfirmMapPoint = async (point, area) => {
+  const url = new URL('https://api.geoapify.com/v1/geocode/reverse');
+  url.search = new URLSearchParams({
+    lat: String(point.latitude), lon: String(point.longitude), format: 'json', lang: 'en',
+  }).toString();
+  const response = await geoapify(url);
+  const payload = await response.json().catch(() => null);
+  const envelope = z.object({ results: z.array(z.unknown()).max(20) }).safeParse(payload);
+  if (!envelope.success) throw new DoctorDiscoveryError(503, 'The location service returned an invalid response.');
+  // Reverse geocoding can return a nearby feature. Validate the area, then keep
+  // the doctor's original coordinates rather than snapping to that feature.
+  const result = geoapifyResult.safeParse(envelope.data.results[0]);
+  if (!result.success || !matchesPracticeArea(result.data.formatted, area)) {
+    throw new DoctorDiscoveryError(422, 'The pin could not be verified in the entered practice area. Move it or check the area.');
+  }
+  return { ...point, label: result.data.formatted, kind: 'manual-pin' };
+};
+
+export const getMapTile: GetMapTile = async (zoom, x, y) => {
+  const url = new URL(`https://maps.geoapify.com/v1/tile/osm-bright/${zoom}/${x}/${y}.png`);
+  const response = await geoapify(url);
+  const type = response.headers.get('content-type')?.split(';')[0];
+  if (type !== 'image/png') throw new DoctorDiscoveryError(503, 'The map tile is temporarily unavailable.');
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.length || bytes.length > 1_000_000) throw new DoctorDiscoveryError(503, 'The map tile is temporarily unavailable.');
   return { bytes, type };
 };

@@ -102,3 +102,15 @@
   .doctor-result-icon { width: 34px; height: 34px; border-radius: 7px; }
   .doctor-result-icon svg { width: 19px; height: 19px; }
 }
+
+.practice-pin-picker { margin-top: 16px; }
+.practice-pin-surface {
+  z-index: 0; width: 100%; height: clamp(260px, 46vw, 440px);
+  margin-block: 10px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--raised-surface);
+}
+.practice-pin-marker {
+  background: #08796d; border: 3px solid white; border-radius: 52% 52% 52% 8%;
+  box-shadow: 0 2px 6px #093a4e66; rotate: -45deg;
+}
+.practice-pin-picker[aria-busy='true'] .practice-pin-surface { pointer-events: none; }

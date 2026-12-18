@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import express from 'express';
 import { createAccountStore } from './auth.ts';
+import { DoctorDiscoveryError } from './doctor-geocoding.ts';
 import { createDoctorDiscovery } from './doctor-practice.ts';
 import { connectDatabase } from './database.ts';
 
@@ -30,8 +31,11 @@ test('F03 publishes confirmed practices and applies role, ownership, revision an
     const app = express();
     const routers = await createDoctorDiscovery(db, store, async (text, mode) => {
       if (text.includes('Unknown')) return [];
-      return [{ label: 'Confirmed Dhaka location', latitude: text.includes('Far') ? 24.1 : 23.75, longitude: 90.38,
+      return [{ label: 'Confirmed Dhanmondi, Dhaka location', latitude: text.includes('Far') ? 24.1 : 23.75, longitude: 90.38,
         kind: mode === 'area' ? 'suburb' : 'building' }];
+    }, async () => ({ bytes: Buffer.from([137, 80, 78, 71]), type: 'image/png' }), async (point) => {
+      if (point.latitude < 23) throw new DoctorDiscoveryError(422, 'Pin outside the practice area.');
+      return { ...point, label: 'Road 2, Dhanmondi, Dhaka', kind: 'manual-pin' };
     }, async () => ({ bytes: Buffer.from([137, 80, 78, 71]), type: 'image/png' }));
     app.use('/practice', routers.practice);
     app.use('/directory', routers.directory);
@@ -88,7 +92,28 @@ test('F03 publishes confirmed practices and applies role, ownership, revision an
       assert.equal(nearby.body.doctors[0].distanceMeters, 0);
       assert.equal((await call('/directory/areas?query=Dhanmondi')).body.matches[0].kind, 'suburb');
       assert.equal((await call(`/directory/${first.id}/map`)).status, 200);
-      assert.equal((await call('/practice', first.cookie, { ...clinic, active: false, expectedRevision: 1 }, 'PATCH')).status, 200);
+      assert.equal((await call('/practice/tiles/15/1/1')).status, 401);
+      assert.equal((await call('/practice/tiles/15/1/1', patient.cookie)).status, 403);
+      assert.equal((await call('/practice/tiles/15/1/1', first.cookie)).status, 200);
+      assert.equal((await call('/practice/tiles/4/16/1', first.cookie)).status, 400);
+      const center = await call('/practice/map-center', first.cookie, { area: clinic.area });
+      assert.equal(center.status, 200);
+      assert.equal(center.body.center.kind, 'suburb');
+      const pin = { latitude: 23.746321, longitude: 90.381234 };
+      const pinBody = { ...pin, address: clinic.address, area: clinic.area };
+      assert.equal((await call('/practice/locations/pin', first.cookie, { ...pinBody, latitude: 100 })).status, 400);
+      assert.equal((await call('/practice/locations/pin', first.cookie, { ...pinBody, latitude: 22 })).status, 422);
+      const pinned = await call('/practice/locations/pin', first.cookie, pinBody);
+      assert.equal(pinned.status, 200);
+      const manual = { lookupId: pinned.body.lookupId, index: 0 };
+      assert.equal((await call('/practice', second.cookie, { ...clinic, expectedRevision: 1, selection: manual }, 'PATCH')).status, 422);
+      const savedPin = await call('/practice', first.cookie, { ...clinic, expectedRevision: 1, selection: manual }, 'PATCH');
+      assert.equal(savedPin.status, 200);
+      assert.equal(savedPin.body.practice.matchKind, 'manual-pin');
+      assert.deepEqual(savedPin.body.practice.location.coordinates, [pin.longitude, pin.latitude]);
+      const persisted = await call('/practice', first.cookie);
+      assert.deepEqual(persisted.body.practice.location.coordinates, [pin.longitude, pin.latitude]);
+      assert.equal((await call('/practice', first.cookie, { ...clinic, active: false, expectedRevision: 2 }, 'PATCH')).status, 200);
       assert.equal((await call(`/directory/${first.id}/map`)).status, 404);
       assert.equal((await call('/directory')).body.doctors.length, 1);
       await store.accounts.updateOne({ _id: second.id }, { $set: { 'provider.status': 'suspended' } });

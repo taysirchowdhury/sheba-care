@@ -4,7 +4,10 @@ import { rateLimit } from 'express-rate-limit';
 import { Schema, Types, type Connection, type PipelineStage } from 'mongoose';
 import { z } from 'zod';
 import { handleServiceError, writeProtectedRouter, type AccountStore } from './auth.ts';
-import { DoctorDiscoveryError, findPlaces, getPracticeMap, type FindPlaces, type GetPracticeMap, type PlaceMatch } from './doctor-geocoding.ts';
+import {
+  DoctorDiscoveryError, confirmMapPoint, findPlaces, getMapTile, getPracticeMap, matchesPracticeArea,
+  type ConfirmMapPoint, type FindPlaces, type GetMapTile, type GetPracticeMap, type PlaceMatch,
+} from './doctor-geocoding.ts';
 
 import type { DoctorPractice } from './doctor-practice-model.ts';
 
@@ -31,6 +34,10 @@ const cleanText = (min: number, max: number) => z.string().max(max)
 const addressFields = { address: cleanText(6, 180), area: cleanText(2, 90) };
 const addressInput = z.strictObject(addressFields);
 const lookupIdSchema = z.uuid();
+const pinInput = addressInput.extend({
+  latitude: z.number().min(-85.051129).max(85.051129),
+  longitude: z.number().min(-180).max(180),
+});
 const saveInput = z.strictObject({
   ...addressFields,
   clinic: cleanText(2, 100),
@@ -111,7 +118,8 @@ const handleDoctorError: ErrorRequestHandler = (error, req, res, next) => {
   handleServiceError(error, req, res, next);
 };
 
-export async function createDoctorDiscovery(db: Connection, store: AccountStore, lookup: FindPlaces = findPlaces, map: GetPracticeMap = getPracticeMap) {
+export async function createDoctorDiscovery(db: Connection, store: AccountStore, lookup: FindPlaces = findPlaces, map: GetPracticeMap = getPracticeMap,
+  confirmPin: ConfirmMapPoint = confirmMapPoint, tile: GetMapTile = getMapTile) {
   const Lookups = db.model('DoctorLocationLookup', lookupSchema, 'doctor_location_lookups');
   await Lookups.createIndexes();
   const practice = writeProtectedRouter();
@@ -132,17 +140,48 @@ export async function createDoctorDiscovery(db: Connection, store: AccountStore,
     res.json({ practice: listing ?? null });
   });
 
-  practice.post('/locations', rateLimit({
-    windowMs: 60_000, limit: 10, keyGenerator: (_req, res) => res.locals.doctor._id.toString(),
-    message: { message: 'You have made too many address searches. Try again in a minute.' },
-  }), async (req, res) => {
-    const { address, area } = parse(addressInput, req.body, 'Enter the clinic’s street address and practice area.');
-    const matches = await lookup(`${address}, ${area}, Bangladesh`, 'practice');
-    if (!matches.length) throw new DoctorDiscoveryError(422, 'No street or building match was found. Add a road, building or nearby landmark and try again.');
-    const _id = randomUUID();
-    await Lookups.create({ _id, doctorId: res.locals.doctor._id.toString(), address, area, matches,
+  const lookupLimit = rateLimit({
+    windowMs: 60_000, limit: 15, keyGenerator: (_req, res) => res.locals.doctor._id.toString(),
+    message: { message: 'Too many location requests. Try again in a minute.' },
+  });
+
+  async function saveLookup(doctorId: string, address: string, area: string, matches: PlaceMatch[]) {
+    const lookupId = randomUUID();
+    await Lookups.create({ _id: lookupId, doctorId, address, area, matches,
       expiresAt: new Date(Date.now() + 15 * 60_000) });
-    res.json({ lookupId: _id, matches });
+    return { lookupId, matches };
+  }
+
+  practice.post('/locations', lookupLimit, async (req, res) => {
+    const { address, area } = parse(addressInput, req.body, 'Enter the clinic’s street address and practice area.');
+    const matches = await lookup(`${address}, ${area}, Bangladesh`, 'practice', area);
+    if (!matches.length) throw new DoctorDiscoveryError(422, 'No street or building matched this practice area. Try a more specific address or choose on map.');
+    res.json(await saveLookup(res.locals.doctor._id.toString(), address, area, matches));
+  });
+
+  practice.post('/map-center', lookupLimit, async (req, res) => {
+    const { area } = parse(z.strictObject({ area: addressFields.area }), req.body, 'Enter the practice area first.');
+    const matches = await lookup(`${area}, Bangladesh`, 'area', area);
+    if (!matches.length) throw new DoctorDiscoveryError(422, 'The map could not find this area. Try the neighborhood and city, separated by a comma.');
+    res.json({ center: matches[0] });
+  });
+
+  practice.post('/locations/pin', lookupLimit, async (req, res) => {
+    const { address, area, latitude, longitude } = parse(pinInput, req.body, 'Enter a practice address and select a valid map pin.');
+    const point = await confirmPin({ latitude, longitude }, area);
+    res.json(await saveLookup(res.locals.doctor._id.toString(), address, area, [point]));
+  });
+
+  practice.get('/tiles/:zoom/:x/:y', rateLimit({
+    windowMs: 60_000, limit: 240, keyGenerator: (_req, res) => res.locals.doctor._id.toString(),
+    message: { message: 'Too many map tiles requested. Try again in a minute.' },
+  }), async (req, res) => {
+    const zoom = parse(numericParam(0, 19).pipe(z.number().int()), req.params.zoom, 'Invalid map zoom.');
+    const index = numericParam(0, 2 ** zoom - 1).pipe(z.number().int());
+    const x = parse(index, req.params.x, 'Invalid map tile.');
+    const y = parse(index, req.params.y, 'Invalid map tile.');
+    const image = await tile(zoom, x, y);
+    res.set('Cache-Control', 'private, max-age=1800').type(image.type).send(image.bytes);
   });
 
   practice.get('/locations/:lookupId/:index/map', mapLimit, async (req, res) => {
@@ -170,7 +209,9 @@ export async function createDoctorDiscovery(db: Connection, store: AccountStore,
         area: input.area, expiresAt: { $gt: new Date() },
       }).lean();
       const match = saved?.matches[input.selection.index];
-      if (!match) throw new DoctorDiscoveryError(422, 'Search for the current address and select its location before saving.');
+      if (!match || !matchesPracticeArea(match.label, input.area)) {
+        throw new DoctorDiscoveryError(422, 'Look up the current address or confirm a new map pin before saving.');
+      }
       point = match;
     } else if (old && old.address === input.address && old.area === input.area) {
       point = practicePoint(old);
