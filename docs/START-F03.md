@@ -6,7 +6,7 @@ Use the existing Sheba-Care frontend and backend. Add a Geoapify key to the priv
 
 1. Apply through the Doctor portal and have an administrator approve the test account.
 2. Open **Doctor portal → Practice listing**. Fill in the public clinic name, specialty, consultation fee in BDT, practice area and street address.
-3. Choose **Find address on map** and select an address result that matches the practice. Inspect the pin and choose **Save and publish**. Use a real public test address you can verify. Area-only geocoder results are not accepted as clinic locations.
+3. Choose **Find address on map** and select an address result that matches the practice. You can also select **Choose on map**, click or drag a pin to the actual clinic, and choose **Confirm pin**. The server checks the area and preserves the coordinates you selected. Inspect the location and choose **Save and publish**. Use a real public test address you can verify. Area-only geocoder results are not accepted as clinic locations.
 4. Reopen the editor to verify persistence. Fee and specialty edits can reuse the confirmed pin. Changing the address or area requires a new confirmed match. Turning off **Visible to patients** hides the practice without deleting it.
 
 ## Patient demo
