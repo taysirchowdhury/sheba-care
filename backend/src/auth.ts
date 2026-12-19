@@ -76,21 +76,24 @@ async function hashPassword(password: string, salt: Buffer) {
   return deriveKey(password, salt, 64, { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 });
 }
 
-function sessionKey(req: Request) {
-  const value = req.get('cookie')?.match(/(?:^|;\s*)sheba_session=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1];
+/** The session digest from a Cookie header; shared by HTTP requests and Socket.IO handshakes. */
+function cookieSessionKey(cookie: string | undefined) {
+  const value = cookie?.match(/(?:^|;\s*)sheba_session=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1];
   return value ? digest(value) : undefined;
 }
+const sessionKey = (req: Request) => cookieSessionKey(req.get('cookie'));
 
 export async function createAccountStore(db: Connection) {
   const accounts = db.model('Account', accountSchema, 'auth_accounts');
   const sessions = db.model('AccountSession', sessionSchema, 'auth_sessions');
   await Promise.all([accounts.createIndexes(), sessions.createIndexes()]);
 
-  async function findSignedInAccount(req: Request) {
-    const key = sessionKey(req);
+  async function findAccountByCookie(cookie: string | undefined) {
+    const key = cookieSessionKey(cookie);
     const session = key && await sessions.findOne({ _id: key, expiresAt: { $gt: new Date() } }).lean();
     return session ? accounts.findById(session.accountId).lean() : null;
   }
+  const findSignedInAccount = (req: Request) => findAccountByCookie(req.get('cookie'));
 
   async function addAccount(details: z.infer<typeof signup>, role: Role, provider?: Provider) {
     const { name, email, password } = signup.parse(details);
@@ -101,14 +104,17 @@ export async function createAccountStore(db: Connection) {
     });
   }
 
-  return { accounts, sessions, findSignedInAccount, addAccount };
+  return { accounts, sessions, findSignedInAccount, findAccountByCookie, addAccount };
 }
 
 export type AccountStore = Awaited<ReturnType<typeof createAccountStore>>;
 
+/** The browser origin allowed to send writes and to join private live-update rooms. */
+export const appOrigin = () => process.env.APP_ORIGIN ?? 'http://127.0.0.1:5173';
+
 export function writeProtectedRouter() {
   const router = Router();
-  const writeOrigin = process.env.APP_ORIGIN ?? 'http://127.0.0.1:5173';
+  const writeOrigin = appOrigin();
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const origin = req.get('origin');

@@ -300,7 +300,20 @@ export async function createPickupStore(db: Connection, models: InventoryModels,
     }
   }
 
-  return { Settings, Carts, Orders, Payments, participatingPharmacy, liveOffers, transitionOrder, store, models, db };
+  /**
+   * Private live-update rooms for a signed-in browser: a patient hears about their own orders, an approved
+   * pharmacy operator (same rule as the pharmacy routes) about their pharmacy's orders. Everyone else gets none.
+   */
+  async function orderRooms(cookie: string | undefined): Promise<string[]> {
+    const account = await store.findAccountByCookie(cookie);
+    if (account?.role === 'patient') return [`patient:${account._id.toString()}`];
+    if (account?.role !== 'pharmacy' || account.provider?.status !== 'approved') return [];
+    const membership = await models.Membership.findOne({ actorId: account._id.toString(), active: true }).lean();
+    const verified = membership && await models.Pharmacy.exists({ _id: membership.pharmacyId, active: true, verified: true });
+    return membership && verified ? [`pharmacy:${membership.pharmacyId}`] : [];
+  }
+
+  return { Settings, Carts, Orders, Payments, participatingPharmacy, liveOffers, transitionOrder, orderRooms, store, models, db };
 }
 type PickupStore = Awaited<ReturnType<typeof createPickupStore>>;
 

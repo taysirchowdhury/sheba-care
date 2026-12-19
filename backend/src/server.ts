@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
 import { connectDatabase } from './database.ts';
-import { createAccountStore, createAuthRouter } from './auth.ts';
+import { appOrigin, createAccountStore, createAuthRouter } from './auth.ts';
 import { createOperatorInventoryRouter } from './operator-inventory.ts';
 import { createProviderReviewRouter } from './providers.ts';
 import { ensureInventoryCollections, inventoryModels } from './models.ts';
@@ -61,7 +61,16 @@ async function start() {
   const sockets = new Server(http, { serveClient: false });
   // Watching committed database changes works even when a writer uses another backend process.
   let liveUpdatesAvailable = true;
-  sockets.on('connection', socket => socket.emit('medicine-offers:live', liveUpdatesAvailable));
+  sockets.on('connection', socket => {
+    socket.emit('medicine-offers:live', liveUpdatesAvailable);
+    // F10: signed-in patients and pharmacy staff join private rooms for their own pickup order updates.
+    // Only our own web app may join, so another site cannot listen with a visitor's cookie.
+    const origin = socket.handshake.headers.origin;
+    if (origin && origin !== appOrigin()) return;
+    pickup.orderRooms(socket.handshake.headers.cookie).then(rooms => {
+      if (rooms.length && socket.connected) void socket.join(rooms);
+    }).catch(() => undefined);
+  });
   const stream = db.db!.watch([{ $match: { 'ns.coll': { $in: [
     models.Offer.collection.name, models.Product.collection.name, models.Pharmacy.collection.name, pickup.Settings.collection.name,
   ] }, operationType: { $in: ['insert', 'update', 'replace', 'delete'] } } }]);
@@ -71,10 +80,20 @@ async function start() {
     liveUpdatesAvailable = false;
     sockets.emit('medicine-offers:live', false);
   });
+  // F10: order status changes go only to that order's patient and pharmacy. The message carries no order details;
+  // the browser re-reads the order through the normal signed-in API.
+  const orderStream = pickup.Orders.watch([{ $match: { operationType: { $in: ['insert', 'update', 'replace'] } } }], { fullDocument: 'updateLookup' });
+  orderStream.on('change', (change: { fullDocument?: { reference: string; status: string; accountId: string; pharmacyId: string } }) => {
+    const order = change.fullDocument;
+    if (!order) return;
+    sockets.to([`patient:${order.accountId}`, `pharmacy:${order.pharmacyId}`]).emit('pickup-orders:changed', { reference: order.reference, status: order.status });
+  });
+  orderStream.on('error', () => console.error('Live pickup order updates unavailable. Reads remain available.'));
   http.listen(port, '127.0.0.1', () => console.log(`Sheba-Care API on http://127.0.0.1:${port}`));
 
   const shutdown = async () => {
     await stream.close();
+    await orderStream.close();
     await sockets.close();
     await db.close();
   };
