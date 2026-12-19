@@ -106,7 +106,7 @@ export async function createAccountStore(db: Connection) {
 
 export type AccountStore = Awaited<ReturnType<typeof createAccountStore>>;
 
-export function writeProtectedRouter() {
+export function writeProtectedRouter({ jsonLimit = '8kb' }: { jsonLimit?: string } = {}) {
   const router = Router();
   const writeOrigin = process.env.APP_ORIGIN ?? 'http://127.0.0.1:5173';
   router.use((req, res, next) => {
@@ -119,7 +119,7 @@ export function writeProtectedRouter() {
     }
     next();
   });
-  router.use(json({ limit: '8kb' }));
+  router.use(json({ limit: jsonLimit }));
   return router;
 }
 

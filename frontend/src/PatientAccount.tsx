@@ -1,3 +1,4 @@
+import { DoctorSchedulePage } from './ConsultationSchedule';
 import { DoctorPracticePage } from './DoctorPractice';
 import { ThemeSwitch } from './ThemeSwitch';
 import { useState, type FormEvent } from 'react';
@@ -162,11 +163,12 @@ export function PortalMismatch({ account, requestedRole }: { account: Account; r
   </main>;
 }
 
-export function ProviderHome({ account, refresh, viewPractice = false }: { account: Account; refresh: () => void; viewPractice?: boolean }) {
+export function ProviderHome({ account, refresh, viewPractice = false, viewSchedule = false }: { account: Account; refresh: () => void; viewPractice?: boolean; viewSchedule?: boolean }) {
   const provider = account.provider;
   const canManagePractice = account.role === 'doctor' && provider?.status === 'approved';
   const editingPractice = viewPractice && canManagePractice;
-  const section = editingPractice ? 'Practice listing' : 'Account status';
+  const editingSchedule = viewSchedule && canManagePractice;
+  const section = editingSchedule ? 'Consultation schedule' : editingPractice ? 'Practice listing' : 'Account status';
   const statuses = {
     pending: 'Application under review',
     approved: 'Application approved',
@@ -179,14 +181,15 @@ export function ProviderHome({ account, refresh, viewPractice = false }: { accou
       <p className="workspace-caption">{roleLabel[account.role]}</p>
       <div className="workspace-identity"><div><strong>{provider?.organization ?? account.name}</strong><small>{account.email}</small></div></div>
       <nav aria-label="Provider navigation">
-        <a href={portalHome[account.role]} aria-current={!editingPractice ? 'page' : undefined}>Account status</a>
+        <a href={portalHome[account.role]} aria-current={!editingPractice && !editingSchedule ? 'page' : undefined}>Account status</a>
         {canManagePractice && <a href="/home/doctor/practice" aria-current={editingPractice ? 'page' : undefined}>Practice listing</a>}
+        {canManagePractice && <a href="/home/doctor/schedule" aria-current={editingSchedule ? 'page' : undefined}>Consultation schedule</a>}
       </nav>
       <div className="workspace-user"><p>{account.name}</p><SignOut /></div>
     </aside>
     <div className="workspace-content">
       <div className="workspace-bar"><span>{roleLabel[account.role]}</span><span aria-hidden="true">/</span><strong>{section}</strong><ThemeSwitch /></div>
-      {editingPractice ? <DoctorPracticePage account={account} /> : <main id="main-content" className="inventory-main">
+      {editingSchedule ? <DoctorSchedulePage /> : editingPractice ? <DoctorPracticePage account={account} /> : <main id="main-content" className="inventory-main">
         <div className="page-heading"><div><h1>{provider?.organization ?? account.name}</h1><p>Manage your provider access.</p></div></div>
         <section className="provider-status-panel" aria-label="Provider account status">
           <div className="page-heading">
