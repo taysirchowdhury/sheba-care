@@ -106,9 +106,9 @@ type PublicOffer = {
     available: number;
   };
 
-function publicOfferPipeline(models: InventoryModels, patterns: string[], day = batchDate()): PipelineStage[] {
+export function publicOfferPipeline(models: InventoryModels, patterns: string[], day = batchDate(), productIds?: string[]): PipelineStage[] {
   return [
-    { $match: { listed: true, removed: { $ne: true }, pricePoisha: { $gt: 0 } } },
+    { $match: { listed: true, removed: { $ne: true }, pricePoisha: { $gt: 0 }, ...(productIds && { productId: { $in: productIds } }) } },
     { $sort: { productId: 1, pharmacyId: 1 } },
     { $lookup: { from: models.Product.collection.name, localField: 'productId', foreignField: '_id', as: 'product' } },
     { $unwind: '$product' },

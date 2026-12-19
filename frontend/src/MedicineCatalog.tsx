@@ -173,7 +173,7 @@ export function MedicineDetails({ id, account }: { id: string; account: Account 
         {product.prescriptionRequired && <div><dt>Prescription</dt><dd>Required: bring a valid prescription when you collect it</dd></div>}
       </dl>
     </section>
-    <p className="mt-4"><a className="text-link" href={`/medicine-offers?${new URLSearchParams(Object.fromEntries(["brand","generic","strength","form","packageLabel","sellingUnit"].map(key => [key, String(product[key as keyof CatalogProduct])])))}`}>Check pharmacy prices and stock →</a></p>
+    <p className="mt-4"><a className="button" href={`/medicines/${product._id}/comparison`}>Compare pharmacy prices and stock</a></p>
     {related.length > 0 && <section className="mt-8" aria-labelledby="related-heading">
       <h2 id="related-heading">Other products with a similar name or ingredient</h2>
       <p className="catalog-warning" role="note">

@@ -75,9 +75,10 @@ export function useResource<T>(path: string, anonymous = false) {
   return { ...state, refresh };
 }
 
-// Only resume the platform's own consultation availability route after patient sign-in.
+// Only resume allowlisted local patient routes after sign-in.
 export function patientBookingReturn() {
   const value = new URLSearchParams(window.location.search).get('returnTo');
+  if (value && value.length <= 1500 && /^\/medicines\/[a-zA-Z0-9-]{1,100}\/comparison(?:\?[^#\s]*)?$/.test(value)) return value;
   return value && /^\/doctors\/[a-f0-9]{24}\/availability(?:\?date=\d{4}-\d{2}-\d{2})?$/i.test(value) ? value : undefined;
 }
 

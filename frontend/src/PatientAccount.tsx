@@ -145,7 +145,7 @@ export function PatientAccount({ account }: { account: Account }) {
       </div>
       <div className="patient-profile-actions"><a className="button" href="/home">Back to care</a><SignOut /></div>
     </section>
-    <nav className="patient-order-links" aria-label="Patient activity"><a className="button secondary" href="/orders">My orders</a><a className="button secondary" href="/appointments">My appointments</a></nav>
+    <nav className="patient-order-links" aria-label="Patient activity"><a className="button secondary" href="/orders">My orders</a><a className="button secondary" href="/appointments">My appointments</a><a className="button secondary" href="/saved-comparisons">Saved comparisons</a></nav>
     <FavoriteMedicines />
   </main>;
 }
