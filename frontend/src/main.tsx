@@ -11,7 +11,7 @@ import { MedicineOffers } from './MedicineOffers';
 import { InventoryWorkspace } from './InventoryWorkspace';
 import { MedicineCatalog, MedicineDetails } from './MedicineCatalog';
 import { CatalogAdmin } from './CatalogAdmin';
-import { CartPage, MyOrders, PharmacyFinder, PharmacyPage } from './PickupPages';
+import { CartPage, MyOrders, PaymentReturn, PharmacyFinder, PharmacyPage } from './PickupPages';
 import { portalHome, useResource, type Account, type Role } from './client';
 import './styles.css';
 import './clinical-palette.css';
@@ -36,7 +36,7 @@ const isCareHome = path === '/' || path === '/home';
 const medicineId = path.match(/^\/medicines\/([a-zA-Z0-9-]{1,100})$/)?.[1];
 const adminCatalog = path === '/home/admin/catalog';
 const pharmacyId = path.match(/^\/pharmacies\/([a-zA-Z0-9-]{1,100})$/)?.[1];
-const patientPickup = path === '/cart' || path === '/orders';
+const patientPickup = path === '/cart' || path === '/orders' || path === '/orders/payment-return';
 const pickupPage = path === '/pharmacy-pickup' || Boolean(pharmacyId) || patientPickup;
 const medicinePage = path === '/medicine-offers' || path === '/medicines' || Boolean(medicineId);
 const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView || doctorPractice || medicinePage || adminCatalog || pickupPage;
@@ -62,7 +62,7 @@ function App() {
 
   const pharmacyWorkspace = account?.role === 'pharmacy' && account.provider?.status === 'approved' &&
     (entrance === 'pharmacy' || pharmacyView);
-  const title = patientPickup ? (path === '/cart' ? 'Your cart' : 'My orders') : pharmacyView === 'pickup' ? 'Pickup settings' : pharmacyView === 'orders' ? 'Pickup orders' : pickupPage ? 'Pharmacy pickup' : path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
+  const title = patientPickup ? (path === '/cart' ? 'Your cart' : path === '/orders/payment-return' ? 'Test payment' : 'My orders') : pharmacyView === 'pickup' ? 'Pickup settings' : pharmacyView === 'orders' ? 'Pickup orders' : pickupPage ? 'Pharmacy pickup' : path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
     : entrance === 'pharmacy' && pharmacyWorkspace ? 'Inventory'
     : entrance === 'admin' && account?.role === 'admin' ? 'Provider applications'
     : doctorPractice ? 'Practice listing'
@@ -101,6 +101,7 @@ function App() {
     : path === '/account' && account ? <PatientAccount account={account} />
     : path === '/cart' && account?.role === 'patient' ? <CartPage />
     : path === '/orders' && account?.role === 'patient' ? <MyOrders />
+    : path === '/orders/payment-return' && account?.role === 'patient' ? <PaymentReturn />
     : <PageNotFound />;
 
   return <div className="site">{skip}

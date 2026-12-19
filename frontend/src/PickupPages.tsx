@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import { messageFor, request, RequestError, useResource, type Account } from './client';
 import { taka } from './inventory-view';
 import { CareIcon } from './CareHome';
 import { RxBadge } from './MedicineCatalog';
-import { OrderTimeline, StatusBadge, needsPrescription, patientCanCancel, useOrderUpdates, type PickupOrder } from './pickup-orders';
+import {
+  OrderTimeline, StatusBadge, canTestPay, needsPrescription, patientCanCancel, paymentText, useOrderUpdates, type PickupOrder,
+} from './pickup-orders';
 
 // F05: patient pharmacy discovery, cart, pickup time, checkout and orders. F10 adds order status, cancelling and Rx notices.
 
@@ -276,7 +278,7 @@ export function CartPage() {
       <div>
         <p>Collect from <strong>{placed.pharmacyName}</strong>, {placed.pharmacyAddress}, at <strong>{pickupTime.format(new Date(placed.pickupAt))}</strong>.</p>
         <p>Total {taka(placed.totalPoisha)}, payable at the pharmacy. Show this reference at the counter.</p>
-        <p>The pharmacy will confirm your order. You can follow it, or cancel it until it is ready, in My orders.</p>
+        <p>The pharmacy will confirm your order. You can follow it, or cancel it until it is ready, in My orders. There you can also try a shurjoPay Sandbox test payment (no real money).</p>
         {needsPrescription(placed) && <p className="catalog-warning mt-3" role="note">
           This order includes prescription-only medicine. Bring a valid prescription: the pharmacy checks it before handing the medicine over.</p>}
       </div>
@@ -369,6 +371,95 @@ function CancelOrder({ order, changed }: { order: PickupOrder; changed: () => vo
   </div>;
 }
 
+/** Same rule as the server: only https checkout pages on shurjoPay's sandbox hosts. */
+function isSandboxCheckout(value: string) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === 'https:' && !url.username && !url.port && host.endsWith('.shurjopayment.com') && host.split('.').includes('sandbox');
+  } catch {
+    return false;
+  }
+}
+
+/** F09: a clearly labelled shurjoPay Sandbox test payment. The phone number goes to the sandbox only. */
+function SandboxPayment({ order }: { order: PickupOrder }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function start(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const phone = String(new FormData(event.currentTarget).get('phone') ?? '');
+    setBusy(true);
+    setMessage('');
+    try {
+      const { checkoutUrl } = await request<{ checkoutUrl: string }>(`/pickup-orders/${order.reference}/sandbox-payments`, { body: { phone } });
+      if (!isSandboxCheckout(checkoutUrl)) throw new Error('unexpected checkout link');
+      window.location.assign(checkoutUrl);
+    } catch (failure) {
+      setMessage(failure instanceof RequestError ? failure.message : 'The test payment could not start. Try again.');
+      setBusy(false);
+    }
+  }
+  const id = `sandbox-phone-${order.reference}`;
+  return <div className="sandbox-payment">
+    {!open ? <button className="button secondary" onClick={() => setOpen(true)}>Test payment (shurjoPay Sandbox)</button>
+      : <form onSubmit={start} aria-busy={busy}>
+        <p className="sandbox-note"><strong>Test only: no real money is taken.</strong> You will go to shurjoPay’s test checkout and come back here.
+          Your phone number is sent to shurjoPay’s test system and is not saved by Sheba-Care. You still collect and, if needed, pay at the pharmacy as usual.</p>
+        <label htmlFor={id}>Mobile number</label>
+        <input id={id} name="phone" type="tel" inputMode="tel" autoComplete="tel" required maxLength={16} placeholder="01712345678"
+          pattern="(\+?88)?01[3-9][0-9]{8}" title="A Bangladeshi mobile number, for example 01712345678" />
+        {message && <p className="form-message" role="alert">{message}</p>}
+        <div className="order-actions">
+          <button className="button" disabled={busy}>{busy ? 'Opening test checkout…' : `Pay ${taka(order.totalPoisha)} in the sandbox`}</button>
+          <button className="button secondary" type="button" disabled={busy} onClick={() => setOpen(false)}>Back</button>
+        </div>
+      </form>}
+  </div>;
+}
+
+type ReturnResult = { result: 'paid' | 'failed' | 'cancelled' | 'unverified'; reference: string; message: string };
+
+/** Where shurjoPay's test checkout sends the patient back. The server confirms the result with shurjoPay itself. */
+export function PaymentReturn() {
+  const orderId = new URLSearchParams(window.location.search).get('order_id') ?? '';
+  const [state, setState] = useState<{ data?: ReturnResult; error?: string; busy: boolean }>({ busy: true });
+  const check = useCallback(() => {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(orderId)) {
+      setState({ busy: false, error: 'This return link has no test payment id. Open My orders to see your order.' });
+      return;
+    }
+    setState(previous => ({ ...previous, busy: true }));
+    request<ReturnResult>('/pickup-orders/sandbox-payments/verify', { body: { orderId } }).then(
+      data => setState({ data, busy: false }),
+      failure => setState({ error: messageFor(failure), busy: false }),
+    );
+  }, [orderId]);
+  useEffect(check, [check]);
+  const { data, error, busy } = state;
+  const heading = data?.result === 'paid' ? 'Test payment verified' : data?.result === 'unverified' ? 'Waiting for confirmation'
+    : data ? 'Test payment not completed' : busy ? 'Checking your test payment…' : 'We could not check this payment';
+  return <main id="main-content" className="patient-home">
+    <p className="eyebrow">shurjoPay Sandbox · test only</p>
+    <h1>{heading}</h1>
+    <section className="home-link" aria-live="polite">
+      <div>
+        {busy && <p role="status">Asking shurjoPay’s test system for the result…</p>}
+        {data && <>
+          <p className={data.result === 'paid' ? 'inventory-notice' : data.result === 'unverified' ? '' : 'catalog-warning'}>{data.message}</p>
+          <p>Order <strong>{data.reference}</strong>. This was a sandbox test, so no real money moved.</p>
+        </>}
+        {error && <p className="form-message" role="alert">{error}</p>}
+      </div>
+    </section>
+    <div className="mt-5 order-actions">
+      {data?.result === 'unverified' && <button className="button" disabled={busy} onClick={check}>Check again</button>}
+      <a className="button secondary" href="/orders">My orders</a>
+    </div>
+  </main>;
+}
+
 export function MyOrders() {
   const { data, loading, error, refresh } = useResource<{ orders: PickupOrder[] }>('/pickup-orders');
   useOrderUpdates(refresh);
@@ -388,10 +479,11 @@ export function MyOrders() {
       <ul className="order-items">{order.items.map(item => <li key={item.productId}>
         <span>{item.brand} {item.strength} × {item.quantity}{item.prescriptionRequired && <> <RxBadge /></>}</span><span>{taka(item.lineTotalPoisha)}</span>
       </li>)}</ul>
-      <p><strong>Total {taka(order.totalPoisha)}</strong> · {order.paymentStatus === 'paid-at-counter' ? 'paid at the pharmacy' : 'pay at pharmacy'}</p>
+      <p><strong>Total {taka(order.totalPoisha)}</strong> · <span className={order.paymentStatus === 'sandbox-test-paid' ? 'stock-badge sandbox-badge' : ''}>{paymentText(order)}</span></p>
       {needsPrescription(order) && (patientCanCancel(order.status) || order.status === 'ready') &&
         <p className="field-hint" role="note">Bring a valid prescription for the medicines marked Rx.</p>}
       <details className="order-history"><summary>Order history</summary><OrderTimeline order={order} /></details>
+      {canTestPay(order) && <SandboxPayment order={order} />}
       {patientCanCancel(order.status) && <CancelOrder order={order} changed={refresh} />}
     </li>)}</ul>
   </main>;

@@ -1077,3 +1077,15 @@ p { color: var(--copy); margin-top: .45rem; line-height: 1.55; }
   .order-actions .button { flex: 1 1 calc(50% - 10px); }
   .order-timeline li { grid-template-columns: 1fr; }
 }
+
+/* F09: shurjoPay Sandbox test payments are always marked as tests. */
+.sandbox-badge { background: #f3ecfa; color: #5b3a83; font-weight: 650; white-space: normal; }
+.sandbox-payment { margin-top: 12px; }
+.sandbox-payment form { display: grid; gap: 8px; padding: 14px; border: 1px dashed #a98bcb; border-radius: 9px; }
+.sandbox-payment label { font-weight: 600; }
+.sandbox-payment input { min-height: 44px; max-width: 260px; }
+.sandbox-payment > .button { min-height: 44px; }
+.sandbox-note { padding: 10px 12px; border-radius: 7px; background: #f6f1fb; color: #3f2a5c; font-size: .88rem; line-height: 1.45; }
+[data-theme="dark"] .sandbox-badge { background: #3a2c4d; color: #dccaf2; }
+[data-theme="dark"] .sandbox-note { background: #2e2540; color: #e4d8f3; }
+[data-theme="dark"] .sandbox-payment form { border-color: #6f5a8c; }

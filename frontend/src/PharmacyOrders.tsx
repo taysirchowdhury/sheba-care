@@ -3,7 +3,9 @@ import { messageFor, request, useResource } from './client';
 import { taka } from './inventory-view';
 import { RxBadge } from './MedicineCatalog';
 import { pickupTime } from './PickupPages';
-import { OrderTimeline, StatusBadge, activeStatuses, needsPrescription, useOrderUpdates, type OrderStatus, type PickupOrder } from './pickup-orders';
+import {
+  OrderTimeline, StatusBadge, activeStatuses, needsPrescription, paymentText, sandboxPaidText, useOrderUpdates, type OrderStatus, type PickupOrder,
+} from './pickup-orders';
 
 // F10: pharmacy staff confirm, prepare, hand over, reject or close pickup orders.
 
@@ -54,6 +56,8 @@ function HandoverForm({ order, close, done }: { order: PickupOrder; close: () =>
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const rx = needsPrescription(order);
+  // F09: a verified sandbox test payment means no counter payment is taken (and none can be recorded).
+  const sandboxPaid = order.paymentStatus === 'sandbox-test-paid';
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -64,12 +68,13 @@ function HandoverForm({ order, close, done }: { order: PickupOrder; close: () =>
     }
     const amountPoisha = Math.round(Number(form.get('amount')) * 100);
     const receiptNumber = String(form.get('receiptNumber') ?? '').trim();
+    const payment = { method: form.get('method'), amountPoisha, ...(receiptNumber && { receiptNumber }) };
     setBusy(true);
     setMessage('');
     try {
       await request('/pharmacy-pickup/orders/handover', { body: {
         reference, ...(rx && { prescriptionChecked: form.get('prescriptionChecked') === 'on' }),
-        payment: { method: form.get('method'), amountPoisha, ...(receiptNumber && { receiptNumber }) },
+        ...(!sandboxPaid && { payment }),
       } });
       done();
     } catch (failure) {
@@ -87,6 +92,8 @@ function HandoverForm({ order, close, done }: { order: PickupOrder; close: () =>
       <input type="checkbox" name="prescriptionChecked" required />
       <span>I checked a valid prescription for the Rx medicines<small>Prescription-only medicine cannot be handed over without one.</small></span>
     </label>}
+    {sandboxPaid ? <p className="sandbox-note" role="note"><strong>{sandboxPaidText}.</strong> This order was paid in the shurjoPay Sandbox for testing.
+      No counter payment is recorded for it.</p> : <>
     <div className="medicine-fields">
       <label>Payment method<select name="method" defaultValue="cash">
         {paymentMethods.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -96,9 +103,10 @@ function HandoverForm({ order, close, done }: { order: PickupOrder; close: () =>
       </label>
     </div>
     <label>Receipt number (optional)<input name="receiptNumber" maxLength={60} autoComplete="off" /></label>
+    </>}
     {message && <p role="alert" className="form-message">{message}</p>}
     <div className="order-actions">
-      <button className="button" disabled={busy}>{busy ? 'Saving…' : `Hand over and record ${taka(order.totalPoisha)}`}</button>
+      <button className="button" disabled={busy}>{busy ? 'Saving…' : sandboxPaid ? 'Hand over (sandbox test payment)' : `Hand over and record ${taka(order.totalPoisha)}`}</button>
       <button className="button secondary" type="button" onClick={close} disabled={busy}>Back</button>
     </div>
   </form>;
@@ -136,7 +144,7 @@ function OrderCard({ order, changed }: { order: PickupOrder; changed: (message: 
       <span>{item.brand} {item.strength} · {item.form} × {item.quantity} {item.sellingUnit}{item.prescriptionRequired && <> <RxBadge /></>}</span>
       <span>{taka(item.lineTotalPoisha)}</span>
     </li>)}</ul>
-    <p><strong>Total {taka(order.totalPoisha)}</strong> · {order.paymentStatus === 'paid-at-counter' ? 'Paid at the counter' : 'To be paid at the counter'}</p>
+    <p><strong>Total {taka(order.totalPoisha)}</strong> · <span className={order.paymentStatus === 'sandbox-test-paid' ? 'stock-badge sandbox-badge' : ''}>{paymentText(order, true)}</span></p>
     {order.rejectionReason && <p className="field-hint">Reason given: {order.rejectionReason}</p>}
     <details className="order-history"><summary>History</summary><OrderTimeline order={order} /></details>
 
