@@ -21,6 +21,7 @@ import './assistant-workspace.css';
 import './doctor-discovery.css';
 import './consultation-schedule.css';
 import './appointments.css';
+import './batches.css';
 
 function PageNotFound() {
   return <main id="main-content" className="content-narrow">
@@ -32,7 +33,7 @@ function PageNotFound() {
 const path = window.location.pathname.replace(/\/+$/, '') || '/';
 const entrance = Object.entries(portalHome).find(([role, home]) => role !== 'patient' && path === home)?.[0] as Role | undefined;
 const applicant = path === '/home/doctor/apply' ? 'doctor' : path === '/home/pharmacy/apply' ? 'pharmacy' : undefined;
-const pharmacyView = path === '/home/pharmacy/history' ? 'history'
+const pharmacyView = path === '/home/pharmacy/batches' ? 'batches' : path === '/home/pharmacy/history' ? 'history'
   : path === '/home/pharmacy/offers' ? 'offers' : path === '/home/pharmacy/pickup' ? 'pickup' : undefined;
 const doctorPractice = path === '/home/doctor/practice';
 const doctorSchedule = path === '/home/doctor/schedule';
@@ -70,7 +71,7 @@ function App() {
 
   const pharmacyWorkspace = account?.role === 'pharmacy' && account.provider?.status === 'approved' &&
     (entrance === 'pharmacy' || pharmacyView);
-  const title = patientAppointments ? 'My appointments' : doctorAppointments ? 'Appointments' : patientPickup ? (path === '/cart' ? 'Your cart' : 'My orders') : pharmacyView === 'pickup' ? 'Pickup settings' : pickupPage ? 'Pharmacy pickup' : path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
+  const title = patientAppointments ? 'My appointments' : doctorAppointments ? 'Appointments' : patientPickup ? (path === '/cart' ? 'Your cart' : 'My orders') : pharmacyView === 'batches' ? 'Batches & expiry' : pharmacyView === 'pickup' ? 'Pickup settings' : pickupPage ? 'Pharmacy pickup' : path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
     : entrance === 'pharmacy' && pharmacyWorkspace ? 'Inventory'
     : entrance === 'admin' && account?.role === 'admin' ? 'Provider applications'
     : doctorSchedule ? 'Consultation schedule'

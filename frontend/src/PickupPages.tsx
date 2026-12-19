@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { io } from 'socket.io-client';
+import { useStockRefresh } from './client';
 import { messageFor, request, RequestError, useResource, type Account } from './client';
 import { taka } from './inventory-view';
 import { CareIcon } from './CareHome';
@@ -45,14 +45,7 @@ const slotClock = new Intl.DateTimeFormat('en-GB', { ...dhaka, hour: 'numeric', 
 const hoursText = (hours: Hours) => hours ? `${hours.start}–${hours.end}` : 'Closed';
 
 /** Refreshes when inventory or prices change (F01's live stream), so stock and prices stay current. */
-function useLiveRefresh(refresh: () => void) {
-  useEffect(() => {
-    const socket = io();
-    socket.on('connect', refresh);
-    socket.on('medicine-offers:changed', refresh);
-    return () => { socket.disconnect(); };
-  }, [refresh]);
-}
+const useLiveRefresh = useStockRefresh;
 
 function OpenBadge({ pharmacy }: { pharmacy: PharmacySummary }) {
   return pharmacy.closedFor ? <span className="stock-badge stock-out">Temporarily closed</span>

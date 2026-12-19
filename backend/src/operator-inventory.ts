@@ -3,7 +3,9 @@ import { Types, type Connection } from 'mongoose';
 import { z } from 'zod';
 import { handleServiceError, writeProtectedRouter, type AccountStore } from './auth.ts';
 import { changeInventory, pharmacyProductId } from './inventory.ts';
-import type { InventoryModels } from './models.ts';
+import type { InventoryModels, Offer } from './models.ts';
+import { batchAvailabilityStages, changeBatch, loadBatches, offerBalance } from './batches.ts';
+import { batchActions, batchCommand, batchDate, batchStatus, batchTotals } from './batch-rules.ts';
 import { inventoryActions, inventoryCommand, inventoryKey, InventoryError, newMedicineOffer } from './stock.ts';
 
 const operatorCommand = inventoryCommand.omit({ actorId: true, pharmacyId: true }).strict()
@@ -11,9 +13,11 @@ const operatorCommand = inventoryCommand.omit({ actorId: true, pharmacyId: true 
 const day = z.iso.date().optional();
 const historyQuery = z.object({
   product: inventoryKey.optional(),
-  action: z.enum([...inventoryActions, 'pickup-reservation']).optional(),
+  action: z.enum([...inventoryActions, 'pickup-reservation', ...batchActions]).optional(),
   from: day,
   to: day,
+  batch: z.uuid().optional(),
+  batchOnly: z.enum(['1']).optional(),
   order: z.enum(['newest', 'oldest']).default('newest'),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
 }).refine(query => !query.from || !query.to || query.from <= query.to);
@@ -53,13 +57,42 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
 
   router.get('/', async (_req, res) => {
     const { pharmacyId } = res.locals.actor;
-    const offers = await models.Offer.find({ pharmacyId })
-      .select('productId onHand reserved pricePoisha listed removed updatedAt reorderLevel revision').lean();
+    const offers = await models.Offer.aggregate<Offer & { available: number }>([{ $match: { pharmacyId } }, ...batchAvailabilityStages(models),
+      { $project: { productId: 1, onHand: 1, reserved: 1, pricePoisha: 1, listed: 1, removed: 1, updatedAt: 1, reorderLevel: 1, revision: 1, batchManaged: 1, available: 1, batchSummary: 1 } }]);
     const products = await models.Product.find({
       ownerPharmacyId: { $in: [null, pharmacyId] },
       $or: [{ active: true }, { _id: { $in: offers.map(offer => offer.productId) } }],
     }).select('brand generic strength form packageLabel sellingUnit active').sort({ brand: 1, strength: 1, _id: 1 }).lean();
     res.json({ offers, products });
+  });
+
+  // Read-only reconciliation preview; no migration of existing stock or historical orders.
+  router.get('/batches', async (req, res) => {
+    const product = inventoryKey.safeParse(req.query.product);
+    if (!product.success) { res.status(400).json({ message: 'Choose a medicine.' }); return; }
+    const key = { pharmacyId: res.locals.actor.pharmacyId, productId: product.data };
+    const result = await db.transaction(async session => {
+      const offer = await models.Offer.findOne(key).session(session).lean();
+      if (!offer || offer.removed) throw new InventoryError('missing', 'Medicine not found in your inventory.');
+      const lots = await loadBatches(models, key, session);
+      const today = batchDate();
+      const totals = batchTotals(offer, lots, today);
+      const latest = await models.Movement.findOne(key).sort({ 'after.revision': -1 }).session(session).lean();
+      const pending = await db.collection('pickup_orders').aggregate<{ legacy: number; tracked: number }>([
+        { $match: { pharmacyId: key.pharmacyId, status: 'pending' } }, { $unwind: '$items' }, { $match: { 'items.productId': key.productId } },
+        { $group: { _id: null, legacy: { $sum: { $ifNull: ['$items.legacyUnbatchedUnits', '$items.quantity'] } },
+          tracked: { $sum: { $sum: '$items.batchAllocations.units' } } } },
+      ], { session }).toArray();
+      return { offer: offerBalance(offer), today, totals, pending: pending[0] ?? { legacy: 0, tracked: 0 }, batches: lots.map(({ pharmacyId: _pharmacy, productId: _product, ...lot }) => ({ ...lot, status: batchStatus(lot, today) })),
+        ledger: latest ? { onHand: latest.after.onHand, reserved: latest.after.reserved, revision: latest.after.revision } : null };
+    });
+    res.set('Cache-Control', 'no-store').json(result);
+  });
+  router.post('/batches', async (req, res) => {
+    const parsed = batchCommand.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ message: 'Check the batch number, exact expiry date, quantity and reason.' }); return; }
+    // Pass the raw validated input: normalization runs once at the authoritative boundary.
+    res.json(await changeBatch(db, models, res.locals.actor, req.body));
   });
 
   router.post('/changes', async (req, res) => {
@@ -93,7 +126,7 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
       res.status(400).json({ message: 'Check the history filters and date range.' });
       return;
     }
-    const { product, action, from, to, order, page } = result.data;
+    const { product, action, from, to, order, page, batch, batchOnly } = result.data;
     const pageSize = 25;
     const until = to ? dhakaMidnight(to) : undefined;
     if (until) until.setUTCDate(until.getUTCDate() + 1);
@@ -101,10 +134,12 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
       pharmacyId: res.locals.actor.pharmacyId,
       ...(product && { productId: product }),
       ...(action && { 'action.type': action }),
+      ...(batch && { 'batchChanges.after._id': batch }),
+      ...(batchOnly && !batch && { $or: [{ 'action.type': { $in: batchActions } }, { 'batchChanges.0': { $exists: true } }] }),
       ...((from || until) && { occurredAt: { ...(from && { $gte: dhakaMidnight(from) }), ...(until && { $lt: until }) } }),
     };
     const direction = order === 'newest' ? -1 : 1;
-    const rows = await models.Movement.find(filter).select('productId actorId action before after occurredAt')
+    const rows = await models.Movement.find(filter).select('productId actorId action before after occurredAt batchChanges')
       .sort({ occurredAt: direction, _id: direction }).skip((page - 1) * pageSize).limit(pageSize + 1).lean();
     const items = rows.slice(0, pageSize);
     const [products, accounts] = await Promise.all([

@@ -42,6 +42,7 @@ export const inventoryCommand = z.object({
 
 export type InventoryCommand = z.infer<typeof inventoryCommand>;
 export interface Balance {
+  batchManaged?: boolean;
   onHand: number;
   reserved: number;
   pricePoisha: number | null;
@@ -70,6 +71,7 @@ export function applyStockCommand(current: Balance | null, command: InventoryCom
   if (action.type === 'add' || action.type === 'publish') {
     if (current && !current.removed) throw new InventoryError('conflict', 'This medicine is already in your inventory.');
     return {
+      ...(current?.batchManaged && { batchManaged: true }),
       onHand: action.openingUnits,
       reserved: 0,
       pricePoisha: action.pricePoisha ?? null,

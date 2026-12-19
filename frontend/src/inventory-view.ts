@@ -10,6 +10,8 @@ export interface Product {
 }
 
 export interface Balance {
+  batchManaged?: boolean;
+  available?: number;
   onHand: number;
   reserved: number;
   pricePoisha: number | null;
@@ -22,6 +24,7 @@ export interface Balance {
 export interface Offer extends Balance {
   productId: string;
   updatedAt: string;
+  batchSummary?: { unassigned: number; unassignedReserved: number; expired: number; near: number; quarantined: number; blocked: number };
 }
 
 export interface PharmacyInventory {
@@ -40,6 +43,13 @@ export const actionLabel = {
   clear: 'Stock cleared',
   remove: 'Medicine removed',
   'pickup-reservation': 'Pickup stock reserved',
+  'batch-enable': 'Batch tracking enabled',
+  'batch-register': 'Batch registered',
+  'batch-receive': 'Existing batch received',
+  'batch-correct': 'Batch corrected',
+  'batch-quarantine': 'Batch quarantined',
+  'batch-release': 'Batch released',
+  'batch-remainder': 'Unassigned stock corrected',
 };
 
 export type Action = keyof typeof actionLabel;
@@ -48,7 +58,7 @@ export const stateLabel: Record<StockState, string> = {
   in: 'In stock', low: 'Low stock', out: 'Out of stock', unlisted: 'Not listed',
 };
 
-export const available = (balance: Balance) => balance.onHand - balance.reserved;
+export const available = (balance: Balance) => balance.available ?? (balance.batchManaged ? 0 : balance.onHand - balance.reserved);
 export const stockState = (offer: Balance): StockState => !offer.listed ? 'unlisted' : available(offer) === 0
   ? 'out' : offer.reorderLevel !== undefined && available(offer) <= offer.reorderLevel ? 'low' : 'in';
 export const productName = (product: Pick<Product, 'brand' | 'strength'>) => `${product.brand} ${product.strength}`;

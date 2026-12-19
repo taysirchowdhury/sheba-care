@@ -1,5 +1,6 @@
 import { Schema, type Connection } from 'mongoose';
 import type { Balance, InventoryCommand } from './stock.ts';
+import type { BatchAction, BatchChange } from './batch-rules.ts';
 
 interface Product {
   _id: string;
@@ -18,13 +19,14 @@ interface Product {
 }
 interface Pharmacy { _id: string; name: string; verified: boolean; active: boolean; checkoutEpoch?: number }
 interface Membership { actorId: string; pharmacyId: string; active: boolean }
-interface Offer extends Balance { pharmacyId: string; productId: string; updatedAt: Date }
+export interface Offer extends Balance { pharmacyId: string; productId: string; updatedAt: Date }
 interface Movement {
   commandId: string;
   pharmacyId: string;
   productId: string;
   actorId: string;
-  action: InventoryCommand['action'] | { type: 'pickup-reservation'; units: number; reference: string };
+  action: InventoryCommand['action'] | BatchAction | { type: 'pickup-reservation'; units: number; reference: string };
+  batchChanges?: BatchChange[];
   before: Balance | null;
   after: Balance;
   occurredAt: Date;
@@ -32,6 +34,7 @@ interface Movement {
 }
 
 const balanceFields = {
+  batchManaged: Boolean,
   onHand: { type: Number, required: true },
   reserved: { type: Number, required: true },
   pricePoisha: { type: Number, default: null },
@@ -84,12 +87,27 @@ const offer = new Schema<Offer>({
 offer.index({ pharmacyId: 1, productId: 1 }, { unique: true });
 offer.index({ listed: 1, productId: 1, pharmacyId: 1 });
 
+export interface MedicineBatch {
+  _id: string; pharmacyId: string; productId: string; batchNumber: string; expiryDate: string;
+  quantity: number; reserved: number; quarantined: boolean; revision: number; updatedAt: Date;
+}
+const batch = new Schema<MedicineBatch>({
+  _id: String, pharmacyId: { type: String, required: true }, productId: { type: String, required: true },
+  batchNumber: { type: String, required: true }, expiryDate: { type: String, required: true },
+  quantity: { type: Number, required: true }, reserved: { type: Number, required: true },
+  quarantined: { type: Boolean, required: true }, revision: { type: Number, required: true },
+  updatedAt: { type: Date, required: true },
+}, { versionKey: false });
+batch.index({ pharmacyId: 1, productId: 1, batchNumber: 1 }, { unique: true });
+batch.index({ pharmacyId: 1, productId: 1, expiryDate: 1 });
+
 const movement = new Schema<Movement>({
   commandId: { type: String, required: true },
   pharmacyId: { type: String, required: true },
   productId: { type: String, required: true },
   actorId: { type: String, required: true },
   action: { type: Schema.Types.Mixed, required: true },
+  batchChanges: { type: [Schema.Types.Mixed], default: undefined },
   before: { type: balance, default: null },
   after: { type: balance, required: true },
   occurredAt: { type: Date, required: true },
@@ -97,6 +115,7 @@ const movement = new Schema<Movement>({
 });
 movement.index({ pharmacyId: 1, commandId: 1 }, { unique: true });
 movement.index({ pharmacyId: 1, productId: 1, occurredAt: -1, _id: -1 });
+movement.index({ pharmacyId: 1, productId: 1, 'after.revision': -1 });
 movement.index({ pharmacyId: 1, occurredAt: -1, _id: -1 });
 
 export function inventoryModels(db: Connection) {
@@ -105,6 +124,7 @@ export function inventoryModels(db: Connection) {
     Pharmacy: db.model('Pharmacy', pharmacy, 'pharmacies'),
     Membership: db.model('PharmacyMembership', membership, 'pharmacy_memberships'),
     Offer: db.model('Offer', offer, 'pharmacy_offers'),
+    Batch: db.model('MedicineBatch', batch, 'medicine_batches'),
     Movement: db.model('InventoryMovement', movement, 'inventory_movements'),
   };
 }
@@ -114,9 +134,9 @@ export type InventoryModels = ReturnType<typeof inventoryModels>;
 export async function ensureInventoryCollections(models: InventoryModels) {
   await Promise.all([
     models.Product.createCollection(), models.Pharmacy.createCollection(),
-    models.Membership.createCollection(), models.Offer.createCollection(), models.Movement.createCollection(),
+    models.Membership.createCollection(), models.Offer.createCollection(), models.Movement.createCollection(), models.Batch.createCollection(),
   ]);
   await Promise.all([
-    models.Membership.createIndexes(), models.Offer.createIndexes(), models.Movement.createIndexes(),
+    models.Membership.createIndexes(), models.Offer.createIndexes(), models.Movement.createIndexes(), models.Batch.createIndexes(),
   ]);
 }
