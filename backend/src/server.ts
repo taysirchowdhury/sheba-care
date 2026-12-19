@@ -8,6 +8,7 @@ import { createOperatorInventoryRouter } from './operator-inventory.ts';
 import { createProviderReviewRouter } from './providers.ts';
 import { ensureInventoryCollections, inventoryModels } from './models.ts';
 import { listPublicOffers } from './inventory.ts';
+import { createClinicQueue } from './clinic-queue.ts';
 import { createAppointments } from './appointments.ts';
 import { createConsultationSchedules } from './doctor-schedule.ts';
 import { createDoctorDiscovery } from './doctor-practice.ts';
@@ -38,6 +39,9 @@ async function start() {
   const appointments = await createAppointments(db, accounts, consultation);
   app.use('/api/v1/appointments', appointments.patient);
   app.use('/api/v1/doctor-appointments', appointments.doctor);
+  const queue = await createClinicQueue(db, accounts, appointments);
+  app.use('/api/v1/clinic-sessions', queue.doctor);
+  app.use('/api/v1/clinic-queue', queue.patient);
   app.use('/api/v1/provider-applications', createProviderReviewRouter(db, accounts, models));
   app.use('/api/v1/pharmacy-inventory', createOperatorInventoryRouter(db, accounts, models));
   app.use('/api/v1/assistant', await createAssistantRouter(db, accounts, models));
@@ -81,6 +85,11 @@ async function start() {
     // Only our own web app may join, so another site cannot listen with a visitor's cookie.
     const origin = socket.handshake.headers.origin;
     if (origin && origin !== appOrigin()) return;
+    accounts.findAccountByCookie(socket.handshake.headers.cookie).then(account => {
+      if (!account || !socket.connected) return;
+      if (account.role === 'patient' || (account.role === 'doctor' && account.provider?.status === 'approved'))
+        void socket.join('queue:' + account.role + ':' + account._id.toString());
+    }).catch(() => undefined);
     pickup.orderRooms(socket.handshake.headers.cookie).then(rooms => {
       if (rooms.length && socket.connected) void socket.join(rooms);
     }).catch(() => undefined);
@@ -118,12 +127,25 @@ async function start() {
     sockets.to([`patient:${order.accountId}`, `pharmacy:${order.pharmacyId}`]).emit('pickup-orders:changed');
   });
   orderStream.on('error', () => console.error('Live pickup order updates unavailable. Reads remain available.'));
+  // Every queue mutation changes the session revision in the same transaction as the token/event.
+  // Notify only the owning doctor and patients admitted to that session. No names, token IDs or status in the event.
+  const queueStream = queue.Sessions.watch([{ $match: { operationType: { $in: ['insert', 'update', 'replace'] } } }], { fullDocument: 'updateLookup' });
+  queueStream.on('change', async (change: { fullDocument?: { _id: string; doctorId: string } }) => {
+    const session = change.fullDocument;
+    if (!session) return;
+    try {
+      const patientIds = await queue.Tokens.distinct('patientId', { sessionId: session._id });
+      sockets.to(['queue:doctor:' + session.doctorId, ...patientIds.map(id => 'queue:patient:' + id)]).emit('clinic-queue:changed');
+    } catch { /* Authenticated clients also poll when visible. */ }
+  });
+  queueStream.on('error', () => console.error('Live clinic queue updates unavailable. Reads remain available.'));
   http.listen(port, '127.0.0.1', () => console.log(`Sheba-Care API on http://127.0.0.1:${port}`));
 
   const shutdown = async () => {
     clearInterval(expiryClock);
     await stream.close();
     await orderStream.close();
+    await queueStream.close();
     await sockets.close();
     await db.close();
   };

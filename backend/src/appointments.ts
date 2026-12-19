@@ -14,10 +14,10 @@ type Status = 'confirmed' | 'cancelled';
 type Practice = { name: string; clinic: string; specialty: string; area: string; address: string; feePoisha: number };
 interface Appointment {
   _id: string; reference: string; patientId: string; patientName: string; doctorId: string;
-  practice: Practice; startAt: Date; endAt: Date; status: Status; revision: number; createdAt: Date; updatedAt: Date;
+  practice: Practice; startAt: Date; endAt: Date; status: Status; queueCheckedInAt?: Date; revision: number; createdAt: Date; updatedAt: Date;
 }
 interface AppointmentEvent {
-  appointmentId: string; revision: number; action: 'booked' | 'rescheduled' | 'cancelled';
+  appointmentId: string; revision: number; action: 'booked' | 'rescheduled' | 'cancelled' | 'checked-in';
   actorRole: Actor['role']; at: Date; startAt: Date; endAt: Date; previousStartAt?: Date; previousEndAt?: Date; reason?: string;
 }
 interface Command { actorId: string; key: string; fingerprint: string; appointmentId: string; createdAt: Date }
@@ -30,7 +30,7 @@ const appointmentSchema = new Schema<Appointment>({
   doctorId: { type: String, required: true }, practice: { type: practiceSchema, required: true },
   startAt: { type: Date, required: true }, endAt: { type: Date, required: true },
   status: { type: String, enum: ['confirmed', 'cancelled'], required: true },
-  revision: { type: Number, required: true }, createdAt: Date, updatedAt: Date,
+  revision: { type: Number, required: true }, queueCheckedInAt: Date, createdAt: Date, updatedAt: Date,
 }, { versionKey: false });
 appointmentSchema.index({ patientId: 1, startAt: -1, _id: 1 });
 appointmentSchema.index({ doctorId: 1, startAt: 1, _id: 1 });
@@ -74,7 +74,7 @@ function view(row: Appointment, actor: Actor, now: Date) {
   return { reference: row.reference, doctorId: row.doctorId, practice: row.practice,
     ...(actor.role === 'doctor' && { patientName: row.patientName }), startAt: row.startAt, endAt: row.endAt,
     status: row.status, stage, revision: row.revision, createdAt: row.createdAt, updatedAt: row.updatedAt,
-    canCancel: stage === 'upcoming', canReschedule: actor.role === 'patient' && stage === 'upcoming' };
+    queueCheckedInAt: row.queueCheckedInAt, canCancel: stage === 'upcoming' && !row.queueCheckedInAt, canReschedule: actor.role === 'patient' && stage === 'upcoming' && !row.queueCheckedInAt };
 }
 
 export async function createAppointments(db: Connection, accounts: AccountStore, { Schedules, Commitments }: ScheduleStore, getNow = () => new Date()) {
@@ -229,7 +229,7 @@ export async function createAppointments(db: Connection, accounts: AccountStore,
         const row = await Appointments.findOne({ reference, ...scope(actor) }).session(session).lean();
         if (!row) throw new AppointmentError(404, 'Appointment not found.');
         if (row.status === 'cancelled') return row;
-        if (row.revision !== input.expectedRevision || +row.startAt <= +now) throw conflict('This appointment can no longer be cancelled as requested.');
+        if (row.queueCheckedInAt || row.revision !== input.expectedRevision || +row.startAt <= +now) throw conflict('This appointment can no longer be cancelled as requested.');
         if (actor.role === 'doctor') await lockDoctor(row.doctorId, session, false);
         await bumpSchedule(row.doctorId, session);
         const released = await Commitments.deleteOne({ _id: row._id, doctorId: row.doctorId }, { session });
@@ -253,7 +253,7 @@ export async function createAppointments(db: Connection, accounts: AccountStore,
     const outcome = await command(actor, key, { action: 'reschedule', reference, ...input }, async (session, now) => {
       const row = await Appointments.findOne({ reference, ...scope(actor) }).session(session).lean();
       if (!row) throw new AppointmentError(404, 'Appointment not found.');
-      if (row.status !== 'confirmed' || row.revision !== input.expectedRevision || +row.startAt <= +now) {
+      if (row.status !== 'confirmed' || row.queueCheckedInAt || row.revision !== input.expectedRevision || +row.startAt <= +now) {
         throw conflict('This appointment can no longer be rescheduled as requested.');
       }
       if (+row.startAt === +new Date(input.startAt) && +row.endAt === +new Date(input.endAt)) {
