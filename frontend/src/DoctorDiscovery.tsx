@@ -42,8 +42,11 @@ function DoctorCard({ doctor, selected, showMap }: { doctor: DoctorListing; sele
       <dl><div><dt>Consultation fee</dt><dd>{doctor.feePoisha === 0 ? 'Free' : `৳${taka.format(doctor.feePoisha / 100)}`}</dd></div>
         {doctor.distanceMeters !== undefined && <div><dt>Straight-line distance</dt><dd>{doctor.distanceMeters < 1000
           ? `${Math.round(doctor.distanceMeters)} m` : `${decimals.format(doctor.distanceMeters / 1000)} km`}</dd></div>}</dl>
-      <button className="button secondary" type="button" onClick={showMap}
-        aria-expanded={selected} aria-controls={selected ? `practice-map-${doctor.id}` : undefined}>{selected ? 'Hide map' : 'View map'}</button>
+      <div className="doctor-result-links">
+        <a className="button secondary" href={`/doctors/${doctor.id}/availability`}>View availability</a>
+        <button className="button secondary" type="button" onClick={showMap}
+          aria-expanded={selected} aria-controls={selected ? `practice-map-${doctor.id}` : undefined}>{selected ? 'Hide map' : 'View map'}</button>
+      </div>
     </div>
     {selected && <div id={`practice-map-${doctor.id}`}>
       <PracticeMap key={doctor.id} src={`/api/v1/doctor-directory/${doctor.id}/map`} address={doctor.address} />

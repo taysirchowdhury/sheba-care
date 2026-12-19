@@ -7,6 +7,7 @@ import { createOperatorInventoryRouter } from './operator-inventory.ts';
 import { createProviderReviewRouter } from './providers.ts';
 import { ensureInventoryCollections, inventoryModels } from './models.ts';
 import { listPublicOffers } from './inventory.ts';
+import { createConsultationSchedules } from './doctor-schedule.ts';
 import { createDoctorDiscovery } from './doctor-practice.ts';
 import { createCareDirectoryRouter } from './care-directory.ts';
 import { createAssistantRouter } from './assistant.ts';
@@ -27,6 +28,9 @@ async function start() {
   const doctorDiscovery = await createDoctorDiscovery(db, accounts);
   app.use('/api/v1/doctor-directory', doctorDiscovery.directory);
   app.use('/api/v1/doctor-practice', doctorDiscovery.practice);
+  const consultation = await createConsultationSchedules(db, accounts);
+  app.use('/api/v1/doctor-schedule', consultation.doctor);
+  app.use('/api/v1/doctor-availability', consultation.availability);
   app.use('/api/v1/provider-applications', createProviderReviewRouter(db, accounts, models));
   app.use('/api/v1/pharmacy-inventory', createOperatorInventoryRouter(db, accounts, models));
   app.use('/api/v1/assistant', await createAssistantRouter(db, accounts, models));
@@ -62,13 +66,24 @@ async function start() {
   // Watching committed database changes works even when a writer uses another backend process.
   let liveUpdatesAvailable = true;
   sockets.on('connection', socket => socket.emit('medicine-offers:live', liveUpdatesAvailable));
-  const stream = db.db!.watch([{ $match: { 'ns.coll': { $in: [
+  const offerCollections = [
     models.Offer.collection.name, models.Product.collection.name, models.Pharmacy.collection.name, pickup.Settings.collection.name,
-  ] }, operationType: { $in: ['insert', 'update', 'replace', 'delete'] } } }]);
-  stream.on('change', () => sockets.emit('medicine-offers:changed'));
+  ];
+  const consultationCollections = [
+    consultation.Schedules.collection.name, consultation.Commitments.collection.name, accounts.accounts.collection.name,
+  ];
+  const stream = db.db!.watch([{ $match: { 'ns.coll': { $in: [...offerCollections, ...consultationCollections] },
+    operationType: { $in: ['insert', 'update', 'replace', 'delete'] } } }]);
+  stream.on('change', event => {
+    if (!('ns' in event && 'coll' in event.ns)) return;
+    if (offerCollections.includes(event.ns.coll)) sockets.emit('medicine-offers:changed');
+    // Only invalidate; availability routes apply current approval and publication checks.
+    if (consultationCollections.includes(event.ns.coll)) sockets.emit('doctor-availability:changed');
+  });
   stream.on('error', () => {
-    console.error('Live offer updates unavailable. Reads remain available.');
+    console.error('Live updates unavailable. Reads remain available.');
     liveUpdatesAvailable = false;
+    sockets.emit('doctor-availability:changed');
     sockets.emit('medicine-offers:live', false);
   });
   http.listen(port, '127.0.0.1', () => console.log(`Sheba-Care API on http://127.0.0.1:${port}`));

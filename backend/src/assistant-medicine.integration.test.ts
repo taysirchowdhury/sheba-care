@@ -10,7 +10,7 @@ import { inventoryModels, ensureInventoryCollections } from './models.ts';
 import { listComparablePublicOffers, listPublicOffers } from './inventory.ts';
 import type { ReplyContext } from './assistant-gemini.ts';
 
-test('assistant broad and named inventory questions ground replies in current public offers', async () => {
+test('assistant grounds inventory replies and booking guidance in platform facts', async () => {
   const uri = process.env.SHEBA_TEST_URI;
   if (!uri || !/^mongodb:\/\/127\.0\.0\.1:\d+\/\?replicaSet=\w+$/.test(uri)) {
     throw new Error('SHEBA_TEST_URI must point to an isolated loopback replica set.');
@@ -59,7 +59,8 @@ test('assistant broad and named inventory questions ground replies in current pu
     const app = express();
     app.use('/auth', createAuthRouter(store));
     app.use('/assistant', await createAssistantRouter(db, store, models,
-      async question => question.includes('100 mg') ? { topic: 'medicine', search: 'Demo Medicine 100 mg', medicineMode: 'compare' } :
+      async question => question.includes('a consultation') ? { topic: 'booking', search: '' } :
+        question.includes('100 mg') ? { topic: 'medicine', search: 'Demo Medicine 100 mg', medicineMode: 'compare' } :
         question.startsWith('How') ? { topic: 'medicine', search: '', medicineMode: 'guide' } : { topic: 'medicine', search: 'medicine', medicineMode: 'guide' },
       async context => {
         captured.push(context);
@@ -108,6 +109,13 @@ test('assistant broad and named inventory questions ground replies in current pu
       const guide = await ask('How do I search for medicine?');
       assert.deepEqual(guide.records, []);
       assert.ok(captured.at(-1)?.publicFacts.some(fact => fact.includes('Use Medicines in the navigation')));
+
+      const booking = await ask('How do I book a consultation?');
+      assert.deepEqual(booking.actions, ['doctors']);
+      assert.deepEqual(booking.records, []);
+      const bookingFacts = captured.at(-1)?.publicFacts.join(' ') ?? '';
+      assert.match(bookingFacts, /View availability to browse published consultation hours by date/);
+      assert.match(bookingFacts, /Online appointment booking is not available yet/);
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
