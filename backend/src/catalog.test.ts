@@ -65,6 +65,13 @@ test('catalog edits require complete details and a reason', () => {
   assert.equal(changeStatus.safeParse({ revision: 1, active: false, reason: ' ' }).success, false);
 });
 
+test('the prescription-only flag is an optional true or false beside the medicine details', () => {
+  assert.equal(createProduct.safeParse({ medicine: napa, prescriptionRequired: true }).success, true);
+  assert.equal(correctProduct.safeParse({ revision: 1, medicine: napa, reason: 'Needs prescription', prescriptionRequired: false }).success, true);
+  assert.equal(createProduct.safeParse({ medicine: napa, prescriptionRequired: 'yes' }).success, false);
+  assert.equal(createProduct.safeParse({ medicine: { ...napa, prescriptionRequired: true } }).success, false);
+});
+
 test('saved medicines can be searched and sorted by name or by most recent', () => {
   const saved = [
     { ...napa, brand: 'Seclo', generic: 'Omeprazole', strength: '20 mg', savedAt: new Date('2026-01-02') },

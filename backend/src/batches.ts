@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ClientSession, Connection, PipelineStage } from 'mongoose';
 import type { InventoryModels, MedicineBatch, Offer } from './models.ts';
 import { InventoryError, type Balance } from './stock.ts';
-import { allocateBatches, batchCommand, batchDate, batchTotals, expiryHorizon, type BatchAllocation, type BatchChange, type BatchSnapshot } from './batch-rules.ts';
+import { allocateBatches, eligibleBatch, batchCommand, batchDate, batchTotals, expiryHorizon, type BatchAllocation, type BatchChange, type BatchSnapshot } from './batch-rules.ts';
 
 export const offerBalance = (offer: Offer): Balance => ({
   onHand: offer.onHand, reserved: offer.reserved, listed: offer.listed, revision: offer.revision,
@@ -164,4 +164,42 @@ export async function changeBatch(db: Connection, models: InventoryModels, actor
     if ((error as { code?: number }).code === 11000) throw new InventoryError('conflict', 'A concurrent batch change was saved. Reload or retry the same command.');
     throw error;
   }
+}
+
+/** Verify this particular order's hold, not just the aggregate reserved balance.
+ * Release works even for expired/quarantined stock; collection never does.
+ */
+export async function settlePickupHold(models: InventoryModels, offer: Offer, order: { reference: string; accountId: string },
+  line: { quantity: number; batchAllocations?: BatchAllocation[]; legacyUnbatchedUnits?: number },
+  kind: 'check' | 'release' | 'handover', day: string, now: Date, session: ClientSession) {
+  const key = { pharmacyId: offer.pharmacyId, productId: offer.productId };
+  const invalid = () => new InventoryError('conflict', 'This order’s reserved stock cannot be reconciled. Contact support before changing it.');
+  const movements = await models.Movement.find({ ...key, 'action.reference': order.reference,
+    'action.type': { $in: ['pickup-reservation', 'pickup-release', 'pickup-handover'] } }).session(session).lean();
+  const reservation = movements[0];
+  if (movements.length !== 1 || reservation.action.type !== 'pickup-reservation' ||
+      reservation.actorId !== order.accountId || reservation.action.units !== line.quantity ||
+      !reservation.before || reservation.after.reserved - reservation.before.reserved !== line.quantity ||
+      reservation.before.onHand !== reservation.after.onHand) throw invalid();
+  const lots = await loadBatches(models, key, session);
+  const totals = checkedTotals(offer, lots, day);
+  const allocations = line.batchAllocations ?? [];
+  const legacy = line.legacyUnbatchedUnits ?? (allocations.length ? 0 : line.quantity);
+  const recorded = reservation.batchChanges ?? [];
+  if (!Number.isSafeInteger(line.quantity) || line.quantity < 1 || !Number.isSafeInteger(legacy) || legacy < 0 ||
+      legacy > totals.unassignedReserved || allocations.reduce((n,a) => n + a.units, legacy) !== line.quantity ||
+      new Set(allocations.map(a => a.batchId)).size !== allocations.length || recorded.length !== allocations.length) throw invalid();
+  if (kind !== 'release' && legacy && offer.batchManaged) throw new InventoryError('conflict', 'This order contains unassigned legacy stock. Reject or cancel it and reserve eligible batches in a new order.');
+  const changes: BatchChange[] = [];
+  for (const allocation of allocations) {
+    const lot = lots.find(b => b._id === allocation.batchId);
+    const evidence = recorded.find(c => c.after._id === allocation.batchId);
+    if (!Number.isSafeInteger(allocation.units) || allocation.units < 1 || !lot || !evidence?.before ||
+        evidence.after.reserved - evidence.before.reserved !== allocation.units ||
+        evidence.after.quantity !== evidence.before.quantity || lot.reserved < allocation.units) throw invalid();
+    if (kind !== 'release' && !eligibleBatch(lot, day)) throw new InventoryError('conflict', 'A reserved batch is expired or quarantined. Reject the order to release its reservation.');
+    if (kind !== 'check') changes.push(await writeBatch(models, lot, { ...lot, revision: lot.revision + 1,
+      reserved: lot.reserved - allocation.units, quantity: lot.quantity - (kind === 'handover' ? allocation.units : 0) }, now, session));
+  }
+  return changes;
 }

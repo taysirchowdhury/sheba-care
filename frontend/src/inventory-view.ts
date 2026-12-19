@@ -50,6 +50,8 @@ export const actionLabel = {
   'batch-quarantine': 'Batch quarantined',
   'batch-release': 'Batch released',
   'batch-remainder': 'Unassigned stock corrected',
+  'pickup-release': 'Pickup reservation released',
+  'pickup-handover': 'Pickup handed over',
 };
 
 export type Action = keyof typeof actionLabel;

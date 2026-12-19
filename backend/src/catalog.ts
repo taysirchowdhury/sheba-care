@@ -31,6 +31,7 @@ interface CatalogRecord {
   sellingUnit: string;
   active: boolean;
   ownerPharmacyId?: string;
+  prescriptionRequired?: boolean;
   revision?: number;
 }
 
@@ -53,7 +54,7 @@ const catalogChange = new Schema<CatalogChange>({
 }, { versionKey: false });
 catalogChange.index({ productId: 1, at: -1 });
 
-const publicFields = 'brand generic strength form packageLabel sellingUnit active';
+const publicFields = 'brand generic strength form packageLabel sellingUnit active prescriptionRequired';
 const pageSize = 24;
 const conflict = 'This medicine changed while you were editing. Reload it and try again.';
 const duplicate = 'The catalog already has a medicine with this brand, generic name, strength, form and package size.';
@@ -212,8 +213,8 @@ export function createCatalogAdminRouter(
   });
 
   const fields = (product: Omit<CatalogRecord, '_id'>) => {
-    const { brand, generic, strength, form, packageLabel, sellingUnit, active, ownerPharmacyId } = product;
-    return { brand, generic, strength, form, packageLabel, sellingUnit, active, ...(ownerPharmacyId ? { ownerPharmacyId } : {}) };
+    const { brand, generic, strength, form, packageLabel, sellingUnit, active, ownerPharmacyId, prescriptionRequired } = product;
+    return { brand, generic, strength, form, packageLabel, sellingUnit, active, prescriptionRequired: prescriptionRequired === true, ...(ownerPharmacyId ? { ownerPharmacyId } : {}) };
   };
 
   router.get('/products', async (req, res) => {
@@ -267,10 +268,10 @@ export function createCatalogAdminRouter(
       res.status(400).json({ message: 'Fill in every medicine detail.' });
       return;
     }
-    const { medicine } = result.data;
+    const { medicine, prescriptionRequired } = result.data;
     const _id = `med-${randomUUID()}`;
     await db.transaction(async session => {
-      const product = { ...medicine, active: true, identityKey: identityKey(medicine), revision: 1 };
+      const product = { ...medicine, active: true, identityKey: identityKey(medicine), revision: 1, prescriptionRequired: prescriptionRequired === true };
       await models.Product.create([{ _id, ...product }], { session });
       await Changes.create([{
         productId: _id, actorId: res.locals.actorId, action: 'create', before: null, after: fields(product), at: new Date(),
@@ -325,8 +326,10 @@ export function createCatalogAdminRouter(
       res.status(400).json({ message: 'Fill in every medicine detail and explain the correction.' });
       return;
     }
-    const { revision, medicine, reason } = result.data;
-    await change(id.data, revision, res.locals.actorId, 'correct', reason, () => ({ ...medicine, identityKey: identityKey(medicine) }));
+    const { revision, medicine, reason, prescriptionRequired } = result.data;
+    await change(id.data, revision, res.locals.actorId, 'correct', reason, () => ({
+      ...medicine, identityKey: identityKey(medicine), ...(prescriptionRequired !== undefined && { prescriptionRequired }),
+    }));
     res.status(204).end();
   });
 
