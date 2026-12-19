@@ -1,3 +1,4 @@
+import { DoctorQueue } from './ClinicQueue';
 import { AppointmentsPage } from './AppointmentPages';
 import { DoctorSchedulePage } from './ConsultationSchedule';
 import { DoctorPracticePage } from './DoctorPractice';
@@ -145,7 +146,7 @@ export function PatientAccount({ account }: { account: Account }) {
       </div>
       <div className="patient-profile-actions"><a className="button" href="/home">Back to care</a><SignOut /></div>
     </section>
-    <nav className="patient-order-links" aria-label="Patient activity"><a className="button secondary" href="/orders">My orders</a><a className="button secondary" href="/appointments">My appointments</a><a className="button secondary" href="/saved-comparisons">Saved comparisons</a></nav>
+    <nav className="patient-order-links" aria-label="Patient activity"><a className="button secondary" href="/orders">My orders</a><a className="button secondary" href="/appointments">My appointments</a><a className="button secondary" href="/saved-comparisons">Saved comparisons</a><a className="button secondary" href="/clinic-queue">Clinic queue</a></nav>
     <FavoriteMedicines />
   </main>;
 }
@@ -165,13 +166,14 @@ export function PortalMismatch({ account, requestedRole }: { account: Account; r
   </main>;
 }
 
-export function ProviderHome({ account, refresh, viewPractice = false, viewSchedule = false, viewAppointments = false }: { account: Account; refresh: () => void; viewPractice?: boolean; viewSchedule?: boolean; viewAppointments?: boolean }) {
+export function ProviderHome({ account, refresh, viewPractice = false, viewSchedule = false, viewAppointments = false, viewQueue = false }: { account: Account; refresh: () => void; viewPractice?: boolean; viewSchedule?: boolean; viewAppointments?: boolean; viewQueue?: boolean }) {
   const provider = account.provider;
   const canManagePractice = account.role === 'doctor' && provider?.status === 'approved';
   const editingPractice = viewPractice && canManagePractice;
   const editingSchedule = viewSchedule && canManagePractice;
   const editingAppointments = viewAppointments && canManagePractice;
-  const section = editingAppointments ? 'Appointments' : editingSchedule ? 'Consultation schedule' : editingPractice ? 'Practice listing' : 'Account status';
+  const editingQueue = viewQueue && canManagePractice;
+  const section = editingQueue ? 'Clinic queue' : editingAppointments ? 'Appointments' : editingSchedule ? 'Consultation schedule' : editingPractice ? 'Practice listing' : 'Account status';
   const statuses = {
     pending: 'Application under review',
     approved: 'Application approved',
@@ -184,16 +186,17 @@ export function ProviderHome({ account, refresh, viewPractice = false, viewSched
       <p className="workspace-caption">{roleLabel[account.role]}</p>
       <div className="workspace-identity"><div><strong>{provider?.organization ?? account.name}</strong><small>{account.email}</small></div></div>
       <nav aria-label="Provider navigation">
-        <a href={portalHome[account.role]} aria-current={!editingPractice && !editingSchedule && !editingAppointments ? 'page' : undefined}>Account status</a>
+        <a href={portalHome[account.role]} aria-current={!editingPractice && !editingSchedule && !editingAppointments && !editingQueue ? 'page' : undefined}>Account status</a>
         {canManagePractice && <a href="/home/doctor/practice" aria-current={editingPractice ? 'page' : undefined}>Practice listing</a>}
         {canManagePractice && <a href="/home/doctor/schedule" aria-current={editingSchedule ? 'page' : undefined}>Consultation schedule</a>}
         {canManagePractice && <a href="/home/doctor/appointments" aria-current={editingAppointments ? 'page' : undefined}>Appointments</a>}
+        {canManagePractice && <a href="/home/doctor/queue" aria-current={editingQueue ? 'page' : undefined}>Clinic queue</a>}
       </nav>
       <div className="workspace-user"><p>{account.name}</p><SignOut /></div>
     </aside>
     <div className="workspace-content">
       <div className="workspace-bar"><span>{roleLabel[account.role]}</span><span aria-hidden="true">/</span><strong>{section}</strong><ThemeSwitch /></div>
-      {editingAppointments ? <AppointmentsPage doctor /> : editingSchedule ? <DoctorSchedulePage /> : editingPractice ? <DoctorPracticePage account={account} /> : <main id="main-content" className="inventory-main">
+      {editingQueue ? <DoctorQueue /> : editingAppointments ? <AppointmentsPage doctor /> : editingSchedule ? <DoctorSchedulePage /> : editingPractice ? <DoctorPracticePage account={account} /> : <main id="main-content" className="inventory-main">
         <div className="page-heading"><div><h1>{provider?.organization ?? account.name}</h1><p>Manage your provider access.</p></div></div>
         <section className="provider-status-panel" aria-label="Provider account status">
           <div className="page-heading">

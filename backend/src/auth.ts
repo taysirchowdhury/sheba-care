@@ -29,7 +29,7 @@ interface Review { status: ReviewStatus; reason: string; reviewerId: string; at:
 interface Provider {
   organization: string; location: string; registration: string; status: ReviewStatus; reviews: Review[];
 }
-interface Account { name: string; email: string; passwordHash: string; role: Role; provider?: Provider; doctorPractice?: DoctorPractice; consultationBookingEpoch?: number }
+interface Account { name: string; email: string; passwordHash: string; role: Role; provider?: Provider; doctorPractice?: DoctorPractice; consultationBookingEpoch?: number; clinicQueueEpoch?: number }
 const reviewSchema = new Schema<Review>({
   status: String, reason: String, reviewerId: String, at: Date,
 }, { _id: false });
@@ -50,6 +50,7 @@ const accountSchema = new Schema<Account>({
   provider: providerSchema,
   doctorPractice: doctorPracticeSchema,
   consultationBookingEpoch: { type: Number, default: 0 },
+  clinicQueueEpoch: { type: Number, default: 0 },
 }, { timestamps: true });
 accountSchema.index({ role: 1, 'provider.registration': 1 }, {
   unique: true, partialFilterExpression: { 'provider.registration': { $type: 'string' } },

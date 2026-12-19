@@ -7,9 +7,9 @@ export interface AppointmentPractice { name: string; clinic: string; specialty: 
 interface Appointment {
   reference: string; doctorId: string; practice: AppointmentPractice; patientName?: string;
   startAt: string; endAt: string; status: 'confirmed' | 'cancelled'; stage: 'upcoming' | 'started' | 'past' | 'cancelled';
-  revision: number; canCancel: boolean; canReschedule: boolean;
+  revision: number; queueCheckedInAt?: string; canCancel: boolean; canReschedule: boolean;
 }
-interface Event { revision: number; action: 'booked' | 'rescheduled' | 'cancelled'; actorRole: string; at: string; startAt: string; endAt: string; previousStartAt?: string; previousEndAt?: string; reason?: string }
+interface Event { revision: number; action: 'booked' | 'rescheduled' | 'cancelled' | 'checked-in'; actorRole: string; at: string; startAt: string; endAt: string; previousStartAt?: string; previousEndAt?: string; reason?: string }
 interface AppointmentList { appointments: Appointment[]; hasMore: boolean; date?: string; today?: string }
 interface Detail { appointment: Appointment; events: Event[]; hasMore: boolean }
 interface Availability { date: string; today: string; lastDate: string; doctor: AppointmentPractice; published: boolean; slots: AppointmentSlot[] }
@@ -20,7 +20,7 @@ const timeFormat = new Intl.DateTimeFormat('en-BD', { timeZone, hour: 'numeric',
 const dateTime = new Intl.DateTimeFormat('en-BD', { timeZone, dateStyle: 'medium', timeStyle: 'short' });
 const money = new Intl.NumberFormat('en-BD', { maximumFractionDigits: 2 });
 const stageLabels: Record<Appointment['stage'], string> = { upcoming: 'Confirmed', started: 'Consultation time', past: 'Past appointment', cancelled: 'Cancelled' };
-const eventLabels = { booked: 'Appointment confirmed', rescheduled: 'Appointment rescheduled', cancelled: 'Appointment cancelled' };
+const eventLabels = { booked: 'Appointment confirmed', rescheduled: 'Appointment rescheduled', cancelled: 'Appointment cancelled', 'checked-in': 'Checked in at clinic' };
 const feeLabel = (fee: number) => fee === 0 ? 'Free' : '৳' + money.format(fee / 100);
 const dayLabel = (instant: string) => dateFormat.format(new Date(instant));
 const timeLabel = (slot: Pick<AppointmentSlot, 'startAt' | 'endAt'>) =>
@@ -41,6 +41,7 @@ export function useAppointmentRefresh(refresh: () => void) {
     }
     socket.on('connect', invalidate);
     socket.on('doctor-availability:changed', invalidate);
+    socket.on('clinic-queue:changed', invalidate);
     const fallback = window.setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 30_000);
     window.addEventListener('focus', invalidate);
     return () => { window.clearTimeout(timer); window.clearInterval(fallback); window.removeEventListener('focus', invalidate); socket.disconnect(); };
@@ -48,7 +49,7 @@ export function useAppointmentRefresh(refresh: () => void) {
 }
 
 function Status({ appointment }: { appointment: Appointment }) {
-  return <span className={'appointment-status appointment-' + appointment.stage}>{stageLabels[appointment.stage]}</span>;
+  return <span className={'appointment-status appointment-' + appointment.stage}>{appointment.queueCheckedInAt ? 'Checked in' : stageLabels[appointment.stage]}</span>;
 }
 
 export function BookingReview({ doctorId, doctor, slot, close, onBooked }: {
@@ -192,6 +193,8 @@ function AppointmentDetail({ reference, doctor, refreshList, close }: { referenc
       </dl>
       {message && <p role="status" className="appointment-notice">{message}</p>}
       {!mode && <div className="appointment-actions">
+        {doctor && appointment.status === 'confirmed' && !appointment.queueCheckedInAt && dateKey(appointment.startAt) === dateKey() && <a className="button" href={'/home/doctor/queue?appointment='+encodeURIComponent(appointment.reference)}>Check in at clinic</a>}
+        {!doctor && appointment.queueCheckedInAt && <a className="button secondary" href="/clinic-queue">View my queue</a>}
         {appointment.canReschedule && <button className="button secondary" disabled={loading} onClick={() => { setMode('reschedule'); setEditRevision(appointment.revision); setMessage(''); }}>Reschedule</button>}
         {appointment.canCancel && <button className="button secondary" disabled={loading} onClick={() => { setMode('cancel'); setEditRevision(appointment.revision); setMessage(''); }}>Cancel appointment</button>}
       </div>}
