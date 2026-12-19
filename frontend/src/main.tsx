@@ -129,6 +129,7 @@ function App() {
     : <PageNotFound />;
 
   return <div className="site">{skip}
+    {import.meta.env.VITE_SHEBA_BACKEND_ORIGIN && <aside className="coursework-notice" role="note">University project demonstration. Listings are synthetic; do not use for healthcare decisions or real payments, or enter personal medical information.</aside>}
     <header className={`site-header ${isCareHome || discoveryPage || availabilityDoctorId || medicinePage || pickupPage || patientAppointments || patientQueue || savedComparisons || path === '/account' ? 'care-site-header' : ''}`}>
       <div className="site-bar">
         <a className="brand" href={home}><img src="/sheba-mark.svg" alt="" width="37" height="37" /><span>Sheba-Care</span></a>

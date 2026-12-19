@@ -82,10 +82,26 @@ export function patientBookingReturn() {
   return value && /^\/doctors\/[a-f0-9]{24}\/availability(?:\?date=\d{4}-\d{2}-\d{2})?$/i.test(value) ? value : undefined;
 }
 
+/** API stays same-origin through Vite/Vercel; hosted sockets connect directly to Render.
+ * Every reconnect requests a new opaque grant using the HttpOnly website session cookie.
+ */
+export function createLiveSocket() {
+  const origin = import.meta.env.VITE_SHEBA_BACKEND_ORIGIN?.trim();
+  if (!origin) return io(); // local Vite development proxy
+  return io(origin, {
+    transports: ['websocket'],
+    withCredentials: false,
+    auth: callback => {
+      void request<{ grant: string | null }>('/auth/socket-grant', { body: {} })
+        .then(({ grant }) => callback(grant ? { grant } : {}), () => callback({}));
+    },
+  });
+}
+
 /** Live inventory invalidation plus bounded refresh if change streams or sockets fail. */
 export function useStockRefresh(refresh: () => void) {
   useEffect(() => {
-    const socket = io();
+    const socket = createLiveSocket();
     let timer: number | undefined;
     const invalidate = () => { window.clearTimeout(timer); timer = window.setTimeout(refresh, 200); };
     const visible = () => { if (document.visibilityState === 'visible') invalidate(); };

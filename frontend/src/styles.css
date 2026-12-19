@@ -1089,3 +1089,13 @@ p { color: var(--copy); margin-top: .45rem; line-height: 1.55; }
 [data-theme="dark"] .sandbox-badge { background: #3a2c4d; color: #dccaf2; }
 [data-theme="dark"] .sandbox-note { background: #2e2540; color: #e4d8f3; }
 [data-theme="dark"] .sandbox-payment form { border-color: #6f5a8c; }
+
+/* Public hosted demonstration: distinguish synthetic healthcare data from real services. */
+.coursework-notice {
+  padding: .5rem 1rem;
+  text-align: center;
+  background: #f3e7d2;
+  color: #493619;
+  font-size: .825rem;
+  line-height: 1.4;
+}

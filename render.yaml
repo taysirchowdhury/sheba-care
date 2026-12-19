@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: sheba-care-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build --workspace backend
+    startCommand: npm run start --workspace backend
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ORIGIN
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: GEOAPIFY_API_KEY
+        sync: false
+      - key: SHURJOPAY_SANDBOX_USERNAME
+        sync: false
+      - key: SHURJOPAY_SANDBOX_PASSWORD
+        sync: false
+      - key: SHURJOPAY_SANDBOX_PREFIX
+        sync: false

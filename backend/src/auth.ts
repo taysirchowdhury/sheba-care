@@ -4,6 +4,7 @@ import { Router, json, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { Schema, type Connection } from 'mongoose';
 import { z } from 'zod';
+import { createSocketGrants } from './socket-grants.ts';
 import { doctorPracticeSchema, type DoctorPractice } from './doctor-practice-model.ts';
 
 const deriveKey = promisify(scrypt) as (
@@ -90,12 +91,22 @@ export async function createAccountStore(db: Connection) {
   const sessions = db.model('AccountSession', sessionSchema, 'auth_sessions');
   await Promise.all([accounts.createIndexes(), sessions.createIndexes()]);
 
-  async function findAccountByCookie(cookie: string | undefined) {
-    const key = cookieSessionKey(cookie);
+  const grants = createSocketGrants();
+
+  async function findAccountBySessionKey(key: string | null | undefined) {
     const session = key && await sessions.findOne({ _id: key, expiresAt: { $gt: new Date() } }).lean();
     return session ? accounts.findById(session.accountId).lean() : null;
   }
+  const findAccountByCookie = (cookie: string | undefined) => findAccountBySessionKey(cookieSessionKey(cookie));
   const findSignedInAccount = (req: Request) => findAccountByCookie(req.get('cookie'));
+
+  async function issueSocketGrant(req: Request) {
+    const key = sessionKey(req);
+    if (!key || !await findAccountBySessionKey(key)) return null;
+    return grants.issue(key);
+  }
+  // The session (including logout/revocation) is checked again when the grant is consumed.
+  const findAccountBySocketGrant = (grant: unknown) => findAccountBySessionKey(grants.consume(grant));
 
   async function addAccount(details: z.infer<typeof signup>, role: Role, provider?: Provider) {
     const { name, email, password } = signup.parse(details);
@@ -106,7 +117,7 @@ export async function createAccountStore(db: Connection) {
     });
   }
 
-  return { accounts, sessions, findSignedInAccount, findAccountByCookie, addAccount };
+  return { accounts, sessions, findSignedInAccount, findAccountByCookie, issueSocketGrant, findAccountBySocketGrant, addAccount };
 }
 
 export type AccountStore = Awaited<ReturnType<typeof createAccountStore>>;
@@ -143,7 +154,7 @@ export function handleServiceError(error: unknown, _req: Request, res: Response,
   res.status(503).json({ message: 'This service is temporarily unavailable. Try again shortly.' });
 }
 
-export function createAuthRouter({ accounts, sessions, findSignedInAccount, addAccount }: AccountStore) {
+export function createAuthRouter({ accounts, sessions, findSignedInAccount, issueSocketGrant, addAccount }: AccountStore) {
   const auth = writeProtectedRouter();
   const attemptLimit = rateLimit({
     windowMs: 15 * 60_000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false,
@@ -222,6 +233,13 @@ export function createAuthRouter({ accounts, sessions, findSignedInAccount, addA
       return;
     }
     res.json({ account: publicAccount(account) });
+  });
+
+  auth.post('/socket-grant', rateLimit({
+    windowMs: 60_000, limit: 180, standardHeaders: 'draft-8', legacyHeaders: false,
+    message: { message: 'Too many live connection attempts. Try again shortly.' },
+  }), async (req, res) => {
+    res.json({ grant: await issueSocketGrant(req) });
   });
 
   auth.post('/logout', async (req, res) => {

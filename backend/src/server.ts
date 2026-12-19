@@ -2,8 +2,9 @@ import { batchDate } from './batch-rules.ts';
 import { createServer } from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
+import { deploymentConfig } from './deployment-config.ts';
 import { connectDatabase } from './database.ts';
-import { appOrigin, createAccountStore, createAuthRouter } from './auth.ts';
+import { createAccountStore, createAuthRouter } from './auth.ts';
 import { createOperatorInventoryRouter } from './operator-inventory.ts';
 import { createProviderReviewRouter } from './providers.ts';
 import { ensureInventoryCollections, inventoryModels } from './models.ts';
@@ -20,12 +21,19 @@ import { createComparisonStore, createComparisonRouter } from './comparison.ts';
 import { createShurjopaySandbox, sandboxCredentials } from './shurjopay-sandbox.ts';
 
 async function start() {
+  const config = deploymentConfig();
   const port = Number(process.env.PORT ?? 5000);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid PORT.');
   const db = await connectDatabase();
   const models = inventoryModels(db);
   const app = express();
   app.disable('x-powered-by');
+  // Render terminates TLS at its trusted ingress. Never trust arbitrary forwarded hop counts.
+  if (config.trustProxy) app.set('trust proxy', 1);
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   const accounts = await createAccountStore(db);
   await ensureInventoryCollections(models);
   app.use('/api/v1/auth', createAuthRouter(accounts));
@@ -76,23 +84,37 @@ async function start() {
   });
 
   const http = createServer(app);
-  const sockets = new Server(http, { serveClient: false });
+  const sockets = new Server(http, {
+    serveClient: false,
+    cors: { origin: config.origin },
+    allowRequest: (req, callback) => {
+      const origin = req.headers.origin;
+      // Originless clients may observe public invalidation events only.
+      callback(null, !origin || origin === config.origin);
+    },
+  });
   // Watching committed database changes works even when a writer uses another backend process.
   let liveUpdatesAvailable = true;
+  sockets.use(async (socket, next) => {
+    if (socket.handshake.headers.origin === config.origin || (!config.production && !socket.handshake.headers.origin)) {
+      try {
+        const grant = socket.handshake.auth?.grant;
+        // Production never trusts cross-site cookies; local Vite proxy retains its existing cookie flow.
+        const account = config.production || grant !== undefined
+          ? await accounts.findAccountBySocketGrant(grant)
+          : await accounts.findAccountByCookie(socket.handshake.headers.cookie);
+        if (account) {
+          socket.data.rooms = await pickup.orderRoomsForAccount(account);
+          if (account.role === 'patient' || (account.role === 'doctor' && account.provider?.status === 'approved'))
+            socket.data.rooms.push('queue:' + account.role + ':' + account._id.toString());
+        }
+      } catch { /* A failed private lookup must not disclose another account's rooms. */ }
+    }
+    next();
+  });
   sockets.on('connection', socket => {
+    if (Array.isArray(socket.data.rooms) && socket.data.rooms.length) void socket.join(socket.data.rooms);
     socket.emit('medicine-offers:live', liveUpdatesAvailable);
-    // F10: signed-in patients and pharmacy staff join private rooms for their own pickup order updates.
-    // Only our own web app may join, so another site cannot listen with a visitor's cookie.
-    const origin = socket.handshake.headers.origin;
-    if (origin && origin !== appOrigin()) return;
-    accounts.findAccountByCookie(socket.handshake.headers.cookie).then(account => {
-      if (!account || !socket.connected) return;
-      if (account.role === 'patient' || (account.role === 'doctor' && account.provider?.status === 'approved'))
-        void socket.join('queue:' + account.role + ':' + account._id.toString());
-    }).catch(() => undefined);
-    pickup.orderRooms(socket.handshake.headers.cookie).then(rooms => {
-      if (rooms.length && socket.connected) void socket.join(rooms);
-    }).catch(() => undefined);
   });
   const offerCollections = [
     models.Offer.collection.name, models.Batch.collection.name, models.Product.collection.name, models.Pharmacy.collection.name, pickup.Settings.collection.name,
@@ -139,7 +161,7 @@ async function start() {
     } catch { /* Authenticated clients also poll when visible. */ }
   });
   queueStream.on('error', () => console.error('Live clinic queue updates unavailable. Reads remain available.'));
-  http.listen(port, '127.0.0.1', () => console.log(`Sheba-Care API on http://127.0.0.1:${port}`));
+  http.listen(port, config.host, () => console.log(`Sheba-Care API on http://${config.host}:${port}`));
 
   const shutdown = async () => {
     clearInterval(expiryClock);

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { io } from 'socket.io-client';
-import { messageFor, request, useResource } from './client';
+import { createLiveSocket, messageFor, request, useResource } from './client';
 
 export interface AppointmentSlot { startAt: string; endAt: string; remaining: number }
 export interface AppointmentPractice { name: string; clinic: string; specialty: string; area: string; address: string; feePoisha: number }
@@ -33,7 +32,7 @@ function dateKey(instant: string | Date = new Date()) {
 // Public availability messages contain no private appointment fields. The subsequent HTTP read enforces ownership.
 export function useAppointmentRefresh(refresh: () => void) {
   useEffect(() => {
-    const socket = io();
+    const socket = createLiveSocket();
     let timer: number | undefined;
     function invalidate() {
       window.clearTimeout(timer);
