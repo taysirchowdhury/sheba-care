@@ -1,3 +1,4 @@
+import { AppointmentsPage } from './AppointmentPages';
 import { DoctorSchedulePage } from './ConsultationSchedule';
 import { DoctorPracticePage } from './DoctorPractice';
 import { ThemeSwitch } from './ThemeSwitch';
@@ -5,7 +6,7 @@ import { useState, type FormEvent } from 'react';
 import { FavoriteMedicines } from './MedicineCatalog';
 import { CareArtwork } from './CareHero';
 import { CareIcon } from './CareHome';
-import { messageFor, portalHome, request, type Account, type Role } from './client';
+import { messageFor, portalHome, request, patientBookingReturn, type Account, type Role } from './client';
 
 const roleLabel: Record<Role, string> = {
   patient: 'Patient account', doctor: 'Doctor portal', pharmacy: 'Pharmacy portal', admin: 'Administration',
@@ -46,15 +47,16 @@ export function AccountsPage({ mode, role = 'patient' }: { mode: 'signup' | 'log
       const { account } = await request<{ account: Account }>(`/auth/${endpoint}`, {
         body: Object.fromEntries(new FormData(event.currentTarget)),
       });
-      window.location.replace(portalHome[account.role]);
+      window.location.replace(account.role === 'patient' ? patientBookingReturn() ?? portalHome.patient : portalHome[account.role]);
     } catch (error) {
       setMessage(messageFor(error));
       setBusy(false);
     }
   }
 
-  const signupHref = provider ? `${portalHome[role]}/apply` : '/signup';
-  const loginHref = role === 'patient' ? '/login' : portalHome[role];
+  const returnQuery = role === 'patient' && patientBookingReturn() ? '?returnTo=' + encodeURIComponent(patientBookingReturn()!) : '';
+  const signupHref = provider ? `${portalHome[role]}/apply` : '/signup' + returnQuery;
+  const loginHref = role === 'patient' ? '/login' + returnQuery : portalHome[role];
   const title = applying ? `Apply as a ${role === 'doctor' ? 'doctor' : 'pharmacy operator'}`
     : signup ? 'Create your account' : role === 'admin' ? 'Administrator sign in' : role === 'doctor' ? 'Doctor sign in' : role === 'pharmacy' ? 'Pharmacy sign in' : 'Sign in to Sheba-Care';
 
@@ -143,7 +145,7 @@ export function PatientAccount({ account }: { account: Account }) {
       </div>
       <div className="patient-profile-actions"><a className="button" href="/home">Back to care</a><SignOut /></div>
     </section>
-    <nav className="patient-order-links" aria-label="Pickup orders"><a className="button secondary" href="/orders">My orders</a></nav>
+    <nav className="patient-order-links" aria-label="Patient activity"><a className="button secondary" href="/orders">My orders</a><a className="button secondary" href="/appointments">My appointments</a></nav>
     <FavoriteMedicines />
   </main>;
 }
@@ -163,12 +165,13 @@ export function PortalMismatch({ account, requestedRole }: { account: Account; r
   </main>;
 }
 
-export function ProviderHome({ account, refresh, viewPractice = false, viewSchedule = false }: { account: Account; refresh: () => void; viewPractice?: boolean; viewSchedule?: boolean }) {
+export function ProviderHome({ account, refresh, viewPractice = false, viewSchedule = false, viewAppointments = false }: { account: Account; refresh: () => void; viewPractice?: boolean; viewSchedule?: boolean; viewAppointments?: boolean }) {
   const provider = account.provider;
   const canManagePractice = account.role === 'doctor' && provider?.status === 'approved';
   const editingPractice = viewPractice && canManagePractice;
   const editingSchedule = viewSchedule && canManagePractice;
-  const section = editingSchedule ? 'Consultation schedule' : editingPractice ? 'Practice listing' : 'Account status';
+  const editingAppointments = viewAppointments && canManagePractice;
+  const section = editingAppointments ? 'Appointments' : editingSchedule ? 'Consultation schedule' : editingPractice ? 'Practice listing' : 'Account status';
   const statuses = {
     pending: 'Application under review',
     approved: 'Application approved',
@@ -181,15 +184,16 @@ export function ProviderHome({ account, refresh, viewPractice = false, viewSched
       <p className="workspace-caption">{roleLabel[account.role]}</p>
       <div className="workspace-identity"><div><strong>{provider?.organization ?? account.name}</strong><small>{account.email}</small></div></div>
       <nav aria-label="Provider navigation">
-        <a href={portalHome[account.role]} aria-current={!editingPractice && !editingSchedule ? 'page' : undefined}>Account status</a>
+        <a href={portalHome[account.role]} aria-current={!editingPractice && !editingSchedule && !editingAppointments ? 'page' : undefined}>Account status</a>
         {canManagePractice && <a href="/home/doctor/practice" aria-current={editingPractice ? 'page' : undefined}>Practice listing</a>}
         {canManagePractice && <a href="/home/doctor/schedule" aria-current={editingSchedule ? 'page' : undefined}>Consultation schedule</a>}
+        {canManagePractice && <a href="/home/doctor/appointments" aria-current={editingAppointments ? 'page' : undefined}>Appointments</a>}
       </nav>
       <div className="workspace-user"><p>{account.name}</p><SignOut /></div>
     </aside>
     <div className="workspace-content">
       <div className="workspace-bar"><span>{roleLabel[account.role]}</span><span aria-hidden="true">/</span><strong>{section}</strong><ThemeSwitch /></div>
-      {editingSchedule ? <DoctorSchedulePage /> : editingPractice ? <DoctorPracticePage account={account} /> : <main id="main-content" className="inventory-main">
+      {editingAppointments ? <AppointmentsPage doctor /> : editingSchedule ? <DoctorSchedulePage /> : editingPractice ? <DoctorPracticePage account={account} /> : <main id="main-content" className="inventory-main">
         <div className="page-heading"><div><h1>{provider?.organization ?? account.name}</h1><p>Manage your provider access.</p></div></div>
         <section className="provider-status-panel" aria-label="Provider account status">
           <div className="page-heading">

@@ -115,7 +115,8 @@ test('assistant grounds inventory replies and booking guidance in platform facts
       assert.deepEqual(booking.records, []);
       const bookingFacts = captured.at(-1)?.publicFacts.join(' ') ?? '';
       assert.match(bookingFacts, /View availability to browse published consultation hours by date/);
-      assert.match(bookingFacts, /Online appointment booking is not available yet/);
+      assert.match(bookingFacts, /select a free slot and confirm the appointment/);
+      assert.match(bookingFacts, /My appointments/);
     } finally {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     }
