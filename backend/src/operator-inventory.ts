@@ -58,7 +58,7 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
     const products = await models.Product.find({
       ownerPharmacyId: { $in: [null, pharmacyId] },
       $or: [{ active: true }, { _id: { $in: offers.map(offer => offer.productId) } }],
-    }).select('brand generic strength form packageLabel sellingUnit active').sort({ brand: 1, strength: 1, _id: 1 }).lean();
+    }).select('brand generic strength form packageLabel sellingUnit active prescriptionRequired').sort({ brand: 1, strength: 1, _id: 1 }).lean();
     res.json({ offers, products });
   });
 
