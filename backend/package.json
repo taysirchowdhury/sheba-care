@@ -10,7 +10,7 @@
     "db:check": "node --env-file-if-exists=.env src/database-task.ts check",
     "demo:f01": "node --env-file-if-exists=.env src/database-task.ts demo",
     "test": "node --test src/stock.test.ts src/catalog.test.ts src/assistant.test.ts src/pickup.test.ts src/doctor-geocoding.test.ts src/fulfillment.test.ts src/shurjopay-sandbox.test.ts",
-    "test:db": "node --test src/inventory.integration.test.ts src/care-directory.integration.test.ts src/assistant-medicine.integration.test.ts src/catalog.integration.test.ts src/pickup.integration.test.ts src/doctor-practice.integration.test.ts src/fulfillment.integration.test.ts",
+    "test:db": "node --test src/inventory.integration.test.ts src/care-directory.integration.test.ts src/assistant-medicine.integration.test.ts src/catalog.integration.test.ts src/pickup.integration.test.ts src/doctor-practice.integration.test.ts src/fulfillment.integration.test.ts src/sandbox-payment.integration.test.ts",
     "build": "tsc",
     "admin:create": "node --env-file-if-exists=.env src/admin-task.ts",
     "catalog:seed": "node --env-file-if-exists=.env src/catalog-seed.ts"
