@@ -3,8 +3,10 @@ import { useStockRefresh } from './client';
 import { messageFor, request, RequestError, useResource, type Account } from './client';
 import { taka } from './inventory-view';
 import { CareIcon } from './CareHome';
+import { RxBadge } from './MedicineCatalog';
+import { OrderTimeline, StatusBadge, needsPrescription, patientCanCancel, useOrderUpdates, type PickupOrder } from './pickup-orders';
 
-// F05: patient pharmacy discovery, cart, pickup time, checkout and orders.
+// F05: patient pharmacy discovery, cart, pickup time, checkout and orders. F10 adds order status, cancelling and Rx notices.
 
 type Hours = { start: string; end: string } | null;
 interface PharmacySummary {
@@ -19,22 +21,17 @@ interface PharmacyDetail extends PharmacySummary {
 }
 interface PharmacyOffer {
   productId: string; brand: string; generic: string; strength: string; form: string; packageLabel: string; sellingUnit: string;
-  pricePoisha: number; available: number; updatedAt: string;
+  pricePoisha: number; available: number; updatedAt: string; prescriptionRequired?: boolean;
 }
 interface CartLine {
   productId: string; quantity: number; seenPricePoisha: number; unitPricePoisha: number | null; available: number;
   status: 'ok' | 'unavailable' | 'insufficient'; priceChanged: boolean; lineTotalPoisha: number;
-  product?: { brand: string; generic: string; strength: string; form: string; packageLabel: string; sellingUnit: string };
+  product?: { brand: string; generic: string; strength: string; form: string; packageLabel: string; sellingUnit: string; prescriptionRequired?: boolean };
 }
 interface CartView {
   version: string | null;
   pharmacy: PharmacySummary | null; pharmacyAvailable: boolean; lines: CartLine[]; totalPoisha: number;
   pickupAt: string | null; pickupValid: boolean; pickupSlots: string[]; ready: boolean;
-}
-interface OrderLine { productId: string; brand: string; strength: string; form: string; packageLabel: string; sellingUnit: string; quantity: number; unitPricePoisha: number; lineTotalPoisha: number }
-export interface PickupOrder {
-  reference: string; patientName: string; pharmacyName: string; pharmacyAddress: string; items: OrderLine[];
-  totalPoisha: number; pickupAt: string; status: string; paymentMethod: string; createdAt: string;
 }
 
 const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -177,6 +174,7 @@ export function PharmacyPage({ id, account }: { id: string; account: Account | n
         : <ul className="public-offer-grid">{shown.map(offer => <li key={offer.productId} className="public-offer">
           <h3>{offer.brand} {offer.strength}</h3>
           <p>{offer.generic} · {offer.form} · {offer.packageLabel}</p>
+          {offer.prescriptionRequired && <RxBadge />}
           <p className="offer-price">{taka(offer.pricePoisha)}</p>
           <p className="offer-unit">per {offer.sellingUnit} · {offer.available ? `${offer.available} available` : 'Out of stock'}</p>
           <div className="mt-3"><AddToCart pharmacyId={pharmacy.id} offer={offer} account={account} /></div>
@@ -195,6 +193,7 @@ function CartRow({ line, update, busy }: { line: CartLine; update: (path: string
     <div>
       <h3>{name}</h3>
       {line.product && <p>{line.product.generic} · {line.product.form} · {line.product.packageLabel}</p>}
+      {line.product?.prescriptionRequired && <RxBadge />}
       {line.status !== 'ok' && <span className="stock-badge stock-out">{statusText[line.status]}{line.status === 'insufficient' && ` (${line.available} available)`}</span>}
       {line.priceChanged && line.unitPricePoisha !== null && <span className="stock-badge stock-low">
         Price changed from {taka(line.seenPricePoisha)} to {taka(line.unitPricePoisha)}</span>}
@@ -270,6 +269,9 @@ export function CartPage() {
       <div>
         <p>Collect from <strong>{placed.pharmacyName}</strong>, {placed.pharmacyAddress}, at <strong>{pickupTime.format(new Date(placed.pickupAt))}</strong>.</p>
         <p>Total {taka(placed.totalPoisha)}, payable at the pharmacy. Show this reference at the counter.</p>
+        <p>The pharmacy will confirm your order. You can follow it, or cancel it until it is ready, in My orders.</p>
+        {needsPrescription(placed) && <p className="catalog-warning mt-3" role="note">
+          This order includes prescription-only medicine. Bring a valid prescription: the pharmacy checks it before handing the medicine over.</p>}
       </div>
     </section>
     <div className="mt-5 flex flex-wrap gap-3"><a className="button" href="/orders">My orders</a><a className="button secondary" href="/pharmacy-pickup">Back to pharmacies</a></div>
@@ -295,6 +297,8 @@ export function CartPage() {
       <div className="checkout-grid"><div><ul className="cart-list" aria-busy={busy}>{cart.lines.map(line => <CartRow key={line.productId} line={line} update={update} busy={busy} />)}</ul>
       </div><aside className="checkout-summary"><section className="listing-card" aria-labelledby="pickup-heading">
         <h2 id="pickup-heading">Pickup time</h2>
+        {cart.lines.some(line => line.product?.prescriptionRequired) && <p className="field-hint" role="note">
+          Bring a valid prescription for the medicines marked Rx when you collect them.</p>}
         {!cart.pickupSlots.length ? <p>No pickup times are available this week.</p>
           : <label className="inline-label">Collect at
             <select value={cart.pickupValid && cart.pickupAt ? new Date(cart.pickupAt).toISOString() : ''} disabled={busy}
@@ -326,23 +330,62 @@ export function CartPage() {
   </main>;
 }
 
+/** Cancelling asks once more, because releasing the reservation changes eligibility immediately. */
+function CancelOrder({ order, changed }: { order: PickupOrder; changed: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function cancel() {
+    setBusy(true);
+    setMessage('');
+    try {
+      await request(`/pickup-orders/${order.reference}/cancel`, { body: { revision: order.revision } });
+      changed();
+    } catch (failure) {
+      setMessage(messageFor(failure));
+      setAsking(false);
+      changed();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="order-cancel">
+    {!asking ? <button className="button secondary small" onClick={() => setAsking(true)}>Cancel order</button>
+      : <div role="group" aria-label={`Cancel order ${order.reference}?`}>
+        <p>Cancel this order? The pharmacy will stop preparing it and eligible stock becomes available again.</p>
+        <div className="flex flex-wrap gap-2">
+          <button className="button danger small" disabled={busy} onClick={() => void cancel()}>{busy ? 'Cancelling…' : 'Yes, cancel order'}</button>
+          <button className="button secondary small" disabled={busy} onClick={() => setAsking(false)}>Keep order</button>
+        </div>
+      </div>}
+    {message && <p className="form-message" role="alert">{message}</p>}
+  </div>;
+}
+
 export function MyOrders() {
   const { data, loading, error, refresh } = useResource<{ orders: PickupOrder[] }>('/pickup-orders');
+  useOrderUpdates(refresh);
   return <main id="main-content" className="patient-home">
     <div className="page-heading"><div><p className="eyebrow">Pharmacy pickup</p><h1>My orders</h1></div>
       <a className="button secondary" href="/pharmacy-pickup">Order medicines</a></div>
     {error && <p className="message mt-4" role="alert">{error} <button className="text-link ml-2" onClick={refresh}>Try again</button></p>}
     {loading && !data && <p role="status">Loading orders…</p>}
     {data && !data.orders.length && <p className="message mt-4">You have no pickup orders yet.</p>}
-    <ul className="offers mt-4">{data?.orders.map(order => <li key={order.reference} className="listing-card">
+    <ul className="offers mt-4">{data?.orders.map(order => <li key={order.reference} className="listing-card order-card">
       <div className="page-heading">
         <div><h2>{order.reference}</h2><p>{order.pharmacyName} · pickup {pickupTime.format(new Date(order.pickupAt))}</p></div>
-        <span className="stock-badge stock-low">{order.status === 'pending' ? 'Pending' : order.status}</span>
+        <span aria-live="polite"><StatusBadge status={order.status} /></span>
       </div>
+      {order.status === 'ready' && <p className="inventory-notice">Your order is ready. Show reference <strong>{order.reference}</strong> at {order.pharmacyName}, {order.pharmacyAddress}.</p>}
+      {order.status === 'rejected' && order.rejectionReason && <p className="catalog-warning">The pharmacy could not fill this order: {order.rejectionReason}</p>}
       <ul className="order-items">{order.items.map(item => <li key={item.productId}>
-        <span>{item.brand} {item.strength} × {item.quantity}</span><span>{taka(item.lineTotalPoisha)}</span>
+        <span>{item.brand} {item.strength} × {item.quantity}{item.prescriptionRequired && <> <RxBadge /></>}</span><span>{taka(item.lineTotalPoisha)}</span>
       </li>)}</ul>
-      <p><strong>Total {taka(order.totalPoisha)}</strong> · pay at pharmacy</p>
+      <p><strong>Total {taka(order.totalPoisha)}</strong> · {order.paymentStatus === 'paid-at-counter' ? 'paid at the pharmacy' : 'pay at pharmacy'}</p>
+      {needsPrescription(order) && (patientCanCancel(order.status) || order.status === 'ready') &&
+        <p className="field-hint" role="note">Bring a valid prescription for the medicines marked Rx.</p>}
+      <details className="order-history"><summary>Order history</summary><OrderTimeline order={order} /></details>
+      {patientCanCancel(order.status) && <CancelOrder order={order} changed={refresh} />}
     </li>)}</ul>
   </main>;
 }

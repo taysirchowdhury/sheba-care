@@ -82,8 +82,10 @@ export const adminCatalogQuery = z.object({
   page: z.coerce.number().int().min(1).max(10_000).default(1),
 });
 
-export const createProduct = z.strictObject({ medicine: newMedicine });
-export const correctProduct = z.strictObject({ revision, medicine: newMedicine, reason });
+// F10: the optional prescription-only flag sits beside the medicine details, so it never changes a product's identity.
+const prescriptionRequired = z.boolean().optional();
+export const createProduct = z.strictObject({ medicine: newMedicine, prescriptionRequired });
+export const correctProduct = z.strictObject({ revision, medicine: newMedicine, reason, prescriptionRequired });
 export const changeStatus = z.strictObject({ revision, active: z.boolean(), reason });
 export const promoteProduct = z.strictObject({ revision, reason });
 export const favoriteRequest = z.strictObject({ productId: catalogProductId });

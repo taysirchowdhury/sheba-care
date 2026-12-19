@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { messageFor, request, useResource, type Account } from './client';
 import { ThemeSwitch } from './ThemeSwitch';
 import { SignOut } from './PatientAccount';
-import { medicineTitle, type CatalogProduct } from './MedicineCatalog';
+import { medicineTitle, RxBadge, type CatalogProduct } from './MedicineCatalog';
 import { formattedDate } from './inventory-view';
 
 // F02: administrator management of the shared medicine catalog.
@@ -16,8 +16,8 @@ interface Change {
   reason?: string;
   actor: string;
   at: string;
-  before: Medicine | null;
-  after: Medicine;
+  before: (Medicine & { prescriptionRequired?: boolean }) | null;
+  after: Medicine & { prescriptionRequired?: boolean };
 }
 
 const medicineFields: [keyof Medicine, string, string][] = [
@@ -62,8 +62,9 @@ function ProductForm({ product, close, saved }: { product?: AdminProduct; close:
   const { busy, message, submit } = useSubmit(async body => {
     const { reason, ...rest } = body;
     const medicine = Object.fromEntries(medicineFields.map(([field]) => [field, String(rest[field] ?? '')]));
-    if (product) await request(`/catalog-admin/products/${product._id}`, { body: { revision: product.revision, medicine, reason } });
-    else await request('/catalog-admin/products', { body: { medicine } });
+    const prescriptionRequired = rest.prescriptionRequired === 'on';
+    if (product) await request(`/catalog-admin/products/${product._id}`, { body: { revision: product.revision, medicine, reason, prescriptionRequired } });
+    else await request('/catalog-admin/products', { body: { medicine, prescriptionRequired } });
   }, () => { saved(); close(); });
 
   return <form className="drawer-form catalog-form" onSubmit={submit} aria-busy={busy}>
@@ -73,6 +74,10 @@ function ProductForm({ product, close, saved }: { product?: AdminProduct; close:
         <input name={field} required maxLength={100} defaultValue={product?.[field]} placeholder={example} />
       </label>)}
     </div>
+    <label className="check-row">
+      <input type="checkbox" name="prescriptionRequired" defaultChecked={product?.prescriptionRequired === true} />
+      <span>Prescription-only medicine<small>Pharmacies must check a valid prescription before handing it over.</small></span>
+    </label>
     {product && <label>Reason for correction<input name="reason" required minLength={3} maxLength={240} /></label>}
     {message && <p role="alert" className="form-message">{message}</p>}
     <div className="flex flex-wrap gap-2">
@@ -119,6 +124,8 @@ function History({ product }: { product: AdminProduct }) {
           <p>{change.actor}{change.reason && ` · ${change.reason}`}</p>
           {edited && edited.length > 0 && <p>{edited.map(([field, label]) =>
             `${label}: ${change.before?.[field]} → ${change.after[field]}`).join('; ')}</p>}
+          {change.before && Boolean(change.before.prescriptionRequired) !== Boolean(change.after.prescriptionRequired) &&
+            <p>Prescription-only: {change.after.prescriptionRequired ? 'no → yes' : 'yes → no'}</p>}
         </div>
         <time dateTime={change.at}>{formattedDate.format(new Date(change.at))}</time>
       </li>;
@@ -177,6 +184,7 @@ export function CatalogAdmin({ account }: { account: Account }) {
               <h2>{medicineTitle(product)}</h2>
               <p>{product.generic} · {product.form} · {product.packageLabel} · sold per {product.sellingUnit}</p>
               {product.pharmacyName && <p>Added by {product.pharmacyName}</p>}
+              {product.prescriptionRequired && <RxBadge />}
             </div>
             <div className="flex flex-wrap gap-2">
               {status === 'submitted'

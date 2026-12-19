@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { messageFor, request, useResource } from './client';
-import { taka } from './inventory-view';
-import { pickupTime, type PickupOrder } from './PickupPages';
+import { pickupTime } from './PickupPages';
 
 // F05: pharmacy operator pickup settings — area, address, opening hours, pickup windows, lead time, closures.
 
@@ -79,7 +78,6 @@ function ClosureForm({ saved }: { saved: () => void }) {
 
 export function PickupSettingsPanel() {
   const { data, loading, error, refresh } = useResource<{ settings: Settings; published: boolean; upcomingSlots: string[] }>('/pharmacy-pickup/settings');
-  const orders = useResource<{ orders: PickupOrder[] }>('/pharmacy-pickup/orders');
   const [draft, setDraft] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -161,16 +159,6 @@ export function PickupSettingsPanel() {
       </div>
     </section>
 
-    <section className="inventory-panel mt-6" aria-labelledby="orders-title">
-      <div className="inventory-panel-title"><h2 id="orders-title">Incoming pickup orders</h2></div>
-      <button className="button secondary small" onClick={orders.refresh}>Refresh orders</button>
-      {orders.error ? <p className="panel-message" role="alert">{orders.error}</p> : orders.loading && !orders.data ? <p className="panel-message">Loading orders…</p> : !orders.data?.orders.length ? <p className="panel-message">No pickup orders yet.</p>
-        : <ul className="movement-list">{orders.data.orders.map(order => <li key={order.reference}>
-          <div><h3>{order.reference} · {order.patientName}</h3>
-            <p>{order.items.map(item => `${item.brand} ${item.strength} × ${item.quantity}`).join(', ')} · {taka(order.totalPoisha)}</p></div>
-          <time dateTime={order.pickupAt}>Pickup {pickupTime.format(new Date(order.pickupAt))}</time>
-        </li>)}</ul>}
-      <p className="panel-message field-hint">Confirming, preparing and handing over orders arrives with order fulfillment (Module 3).</p>
-    </section>
+    <p className="mt-6"><a className="button secondary" href="/home/pharmacy/orders">Go to pickup orders</a></p>
   </div>;
 }

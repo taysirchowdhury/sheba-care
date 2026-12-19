@@ -1,12 +1,18 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
-import { Schema, type Connection, type ClientSession } from 'mongoose';
+import { Schema, type Connection, type ClientSession, type Types } from 'mongoose';
+import { z } from 'zod';
 import { handleServiceError, writeProtectedRouter, type AccountStore } from './auth.ts';
-import type { InventoryModels, Offer } from './models.ts';
-import { allocateTrackedStock, batchAvailabilityStages, offerBalance } from './batches.ts';
-import { batchDate, type BatchAllocation } from './batch-rules.ts';
+import type { InventoryModels, Offer, PickupMovement } from './models.ts';
+import { allocateTrackedStock, batchAvailabilityStages, offerBalance, settlePickupHold } from './batches.ts';
+import { batchDate, type BatchAllocation, type BatchChange } from './batch-rules.ts';
 import { InventoryError } from './stock.ts';
 import { escapeRegex } from './catalog-rules.ts';
+import { createPaymentStore } from './payments.ts';
+import {
+  activeStatuses, checkTransition, handoverInput, handoverProblem, notCollectedInput, orderListQuery, orderReference, rejectInput,
+  releasesStock, stepInput, type HandoverInput, type OrderActor, type OrderStatus, type Transition,
+} from './fulfillment-rules.ts';
 import {
   addToCart, checkoutInput, choosePickup, closureInput, isParticipating, isValidSlot, maxCartItems, openStatus,
   pickupReference, pickupSettingsInput, pickupSlots, pharmacyId as pharmacyIdSchema, reviewCart, setQuantity,
@@ -32,7 +38,9 @@ interface OrderLine {
   productId: string; brand: string; generic: string; strength: string; form: string; packageLabel: string; sellingUnit: string;
   quantity: number; unitPricePoisha: number; lineTotalPoisha: number;
   batchAllocations?: BatchAllocation[]; legacyUnbatchedUnits?: number;
+  prescriptionRequired?: boolean;
 }
+interface StatusChange { status: OrderStatus; at: Date; by: string; actor?: OrderActor; reason?: string; prescriptionChecked?: boolean }
 interface PickupOrder {
   reference: string;
   checkoutId: string;
@@ -45,10 +53,15 @@ interface PickupOrder {
   items: OrderLine[];
   totalPoisha: number;
   pickupAt: Date;
-  status: 'pending';
+  status: OrderStatus;
   paymentMethod: 'pay-at-pharmacy';
-  statusHistory: { status: string; at: Date; by: string }[];
+  statusHistory: StatusChange[];
   createdAt: Date;
+  // F10 fulfillment. Orders created before F10 have no revision (treated as 0) and are unpaid.
+  revision?: number;
+  paymentStatus?: 'unpaid' | 'paid-at-counter';
+  rejectionReason?: string;
+  collectedAt?: Date;
 }
 
 const closureSchema = new Schema<Closure>({
@@ -88,15 +101,19 @@ const orderSchema = new Schema<PickupOrder>({
   pharmacyAddress: { type: String, required: true },
   items: [{
     _id: false, productId: String, brand: String, generic: String, strength: String, form: String, packageLabel: String,
-    sellingUnit: String, quantity: Number, unitPricePoisha: Number, lineTotalPoisha: Number,
+    sellingUnit: String, quantity: Number, unitPricePoisha: Number, lineTotalPoisha: Number, prescriptionRequired: Boolean,
     batchAllocations: { type: [{ _id: false, batchId: String, units: Number }], default: undefined }, legacyUnbatchedUnits: Number,
   }],
   totalPoisha: { type: Number, required: true },
   pickupAt: { type: Date, required: true },
   status: { type: String, required: true },
   paymentMethod: { type: String, required: true },
-  statusHistory: [{ _id: false, status: String, at: Date, by: String }],
+  statusHistory: [{ _id: false, status: String, at: Date, by: String, actor: String, reason: String, prescriptionChecked: Boolean }],
   createdAt: { type: Date, required: true },
+  revision: Number,
+  paymentStatus: String,
+  rejectionReason: String,
+  collectedAt: Date,
 }, { versionKey: false });
 orderSchema.index({ accountId: 1, checkoutId: 1 }, { unique: true });
 orderSchema.index({ accountId: 1, createdAt: -1 });
@@ -124,7 +141,37 @@ const pickupErrorHandler: ErrorRequestHandler = (error, req, res, next) => {
 const defaultWeek = (): DaySchedule[] => Array.from({ length: 7 }, (_, day) => ({
   day, open: day === 5 ? null : { start: '09:00', end: '21:00' }, pickup: day === 5 ? [] : [{ start: '10:00', end: '20:00' }],
 }));
-const productFields = 'brand generic strength form packageLabel sellingUnit active ownerPharmacyId';
+const productFields = 'brand generic strength form packageLabel sellingUnit active ownerPharmacyId prescriptionRequired';
+/** Internal identifiers stay on the server; everything else in an order is shown to its patient and pharmacy. */
+const orderProjection = '-checkoutId -checkoutFingerprint -accountId -statusHistory.by -items.batchAllocations -items.legacyUnbatchedUnits';
+const publicOrder = <T extends Partial<PickupOrder>>(order: T) => ({ ...order, revision: order.revision ?? 0, paymentStatus: order.paymentStatus ?? 'unpaid' });
+
+type StoredBalance = Offer & { _id: Types.ObjectId };
+
+/**
+ * One guarded change to an offer's on-hand and reserved units plus its audit movement, inside the caller's
+ * transaction. Used by checkout (reserve), and by F10 release and handover. Returns false if the offer changed.
+ */
+async function moveReservedStock(models: InventoryModels, session: ClientSession, change: {
+  pharmacyId: string; productId: string; actorId: string; stored: StoredBalance; now: Date;
+  reservedDelta: number; onHandDelta: number; action: PickupMovement; batchChanges: BatchChange[];
+}) {
+  const { stored } = change;
+  const before = offerBalance(stored);
+  const after = { ...before, onHand: before.onHand + change.onHandDelta, reserved: before.reserved + change.reservedDelta, revision: before.revision + 1 };
+  if (after.reserved < 0 || after.onHand < after.reserved) {
+    throw new PickupError(409, 'The pharmacy stock records do not match this order. Reload and try again.');
+  }
+  const write = await models.Offer.updateOne({ _id: stored._id, revision: before.revision },
+    { $set: { onHand: after.onHand, reserved: after.reserved, revision: after.revision, updatedAt: change.now } }, { session });
+  if (!write.matchedCount) return false;
+  await models.Movement.create([{
+    commandId: randomUUID(), pharmacyId: change.pharmacyId, productId: change.productId, actorId: change.actorId,
+    fingerprint: createHash('sha256').update(JSON.stringify(change.action)).digest('hex'),
+    action: change.action, before, after, occurredAt: change.now, ...(change.batchChanges.length && { batchChanges: change.batchChanges }),
+  }], { session });
+  return true;
+}
 
 export async function createPickupStore(db: Connection, models: InventoryModels, store: AccountStore) {
   const Settings = db.model('PharmacyPickupSettings', settingsSchema, 'pharmacy_pickup_settings');
@@ -169,7 +216,126 @@ export async function createPickupStore(db: Connection, models: InventoryModels,
     return result;
   }
 
-  return { Settings, Carts, Orders, participatingPharmacy, liveOffers, store, models, db };
+  const Payments = await createPaymentStore(db);
+
+  /**
+   * F10: one lifecycle step for one order, in one transaction. Checks who may make the step and whether the order
+   * is still in a state that allows it, gives reserved units back (reject, cancel, not collected) or takes them out
+   * of stock (handover), records the counter payment, and appends to the order's status history.
+   */
+  async function transitionOrder(request: {
+    reference: string; transition: Transition; actor: OrderActor; actorId: string;
+    scope: { pharmacyId: string } | { accountId: string };
+    revision: number; reason?: string; handover?: HandoverInput;
+  }) {
+    const { reference, transition, actor, actorId } = request;
+    await db.transaction(async session => {
+      await applyTransition(session);
+    }).catch((error: unknown) => {
+      // A second handover racing the first trips the one-counter-payment index.
+      if ((error as { code?: number }).code === 11000) throw new PickupError(409, 'This order changed. Reload it and try again.', { code: 'order-changed' });
+      throw error;
+    });
+    const order = await Orders.findOne({ reference }).select(orderProjection).lean();
+    return publicOrder(order!);
+
+    async function applyTransition(session: ClientSession) {
+      const order = await Orders.findOne({ reference, ...request.scope }).session(session).lean();
+      if (!order) throw new PickupError(404, 'Order not found.');
+      const revision = order.revision ?? 0;
+      if (request.revision !== revision) {
+        throw new PickupError(409, 'This order changed. Reload it and try again.', { code: 'order-changed' });
+      }
+      if (actor === 'pharmacy' && (
+        !await models.Membership.exists({ actorId, pharmacyId: order.pharmacyId, active: true }).session(session) ||
+        !(await models.Pharmacy.updateOne({ _id: order.pharmacyId, active: true, verified: true }, { $inc: { checkoutEpoch: 1 } }, { session })).matchedCount
+      )) throw new PickupError(403, 'An active verified pharmacy operator is required.');
+      const now = new Date();
+      const step = checkTransition(transition, order.status, actor, now, order.pickupAt);
+      if ('problem' in step) throw new PickupError(step.status, step.problem, { code: 'order-state' });
+      const to = step.to;
+      const payment = request.handover?.payment;
+      if (transition === 'handover') {
+        // Current catalog policy and the checkout snapshot both apply. Lock current products against concurrent edits.
+        for (const line of order.items) {
+          const product = await models.Product.findOne({ _id: line.productId, active: true,
+            ownerPharmacyId: { $in: [null, order.pharmacyId] } }).session(session).lean();
+          if (!product || !(await models.Product.updateOne({ _id: line.productId, active: true },
+            { $inc: { inventoryUseRevision: 1 } }, { session })).matchedCount)
+            throw new PickupError(409, 'A medicine is no longer active. Reject this order instead.');
+          line.prescriptionRequired = !!(line.prescriptionRequired || product.prescriptionRequired);
+        }
+        const problem = handoverProblem(order, request.handover!);
+        if (problem) throw new PickupError(422, problem);
+      }
+
+      {
+        if (new Set(order.items.map(line => line.productId)).size !== order.items.length || !order.items.length) throw new PickupError(409, 'Invalid order lines. Contact support.');
+        const offers = await models.Offer.find({ pharmacyId: order.pharmacyId, productId: { $in: order.items.map(item => item.productId) } })
+          .session(session).lean();
+        const byProduct = new Map(offers.map(offer => [offer.productId, offer]));
+        const why = { rejected: 'rejected by the pharmacy', cancelled: 'cancelled by the patient', 'not-collected': 'not collected' } as Record<string, string>;
+        for (const line of order.items) {
+          const stored = byProduct.get(line.productId);
+          if (!stored) throw new PickupError(409, 'The pharmacy stock records do not match this order. Contact support.');
+          const releasing = releasesStock(to);
+          const kind = releasing ? 'release' : to === 'collected' ? 'handover' : 'check';
+          const day = batchDate(new Date(Math.max(now.getTime(), order.pickupAt.getTime())));
+          const batchChanges = await settlePickupHold(models, stored, order, line, kind, day, now, session);
+          if (kind === 'check') {
+            if (!(await models.Offer.updateOne({ _id: stored._id, revision: stored.revision },
+              { $set: { updatedAt: now } }, { session })).matchedCount) throw new PickupError(409, 'Stock changed. Reload the order.');
+            continue;
+          }
+          const action: PickupMovement = to === 'collected'
+            ? { type: 'pickup-handover', units: line.quantity, reference }
+            : { type: 'pickup-release', units: line.quantity, reference, reason: `Order ${reference} ${why[to]}` };
+          const moved = await moveReservedStock(models, session, {
+            pharmacyId: order.pharmacyId, productId: line.productId, actorId, stored, now, action, batchChanges,
+            reservedDelta: -line.quantity, onHandDelta: to === 'collected' ? -line.quantity : 0,
+          });
+          if (!moved) throw new PickupError(409, 'The pharmacy stock changed at the same time. Try again.', { code: 'order-changed' });
+        }
+      }
+
+      if (payment) {
+        await Payments.create([{
+          orderReference: reference, pharmacyId: order.pharmacyId, accountId: order.accountId, kind: 'counter',
+          amountPoisha: payment.amountPoisha, currency: 'BDT', method: payment.method,
+          ...(payment.receiptNumber && { receiptNumber: payment.receiptNumber }), recordedBy: actorId, recordedAt: now,
+        }], { session });
+      }
+      const reason = request.reason?.trim();
+      const entry: StatusChange = { status: to, at: now, by: actorId, actor, ...(reason && { reason }), ...(transition === 'handover' && { prescriptionChecked: request.handover?.prescriptionChecked === true }) };
+      const written = await Orders.updateOne(
+        { _id: order._id, status: order.status, ...(order.revision === undefined ? { revision: { $exists: false } } : { revision }) },
+        {
+          $set: {
+            status: to, revision: revision + 1,
+            ...(to === 'rejected' && { rejectionReason: reason }),
+            ...(to === 'collected' && { collectedAt: now }),
+            ...(payment && { paymentStatus: 'paid-at-counter' }),
+          },
+          $push: { statusHistory: entry },
+        }, { session });
+      if (!written.matchedCount) throw new PickupError(409, 'This order changed. Reload it and try again.', { code: 'order-changed' });
+    }
+  }
+
+  /**
+   * Private live-update rooms for a signed-in browser: a patient hears about their own orders, an approved
+   * pharmacy operator (same rule as the pharmacy routes) about their pharmacy's orders. Everyone else gets none.
+   */
+  async function orderRooms(cookie: string | undefined): Promise<string[]> {
+    const account = await store.findAccountByCookie(cookie);
+    if (account?.role === 'patient') return [`patient:${account._id.toString()}`];
+    if (account?.role !== 'pharmacy' || account.provider?.status !== 'approved') return [];
+    const membership = await models.Membership.findOne({ actorId: account._id.toString(), active: true }).lean();
+    const verified = membership && await models.Pharmacy.exists({ _id: membership.pharmacyId, active: true, verified: true });
+    return membership && verified ? [`pharmacy:${membership.pharmacyId}`] : [];
+  }
+
+  return { Settings, Carts, Orders, Payments, participatingPharmacy, liveOffers, transitionOrder, orderRooms, store, models, db };
 }
 type PickupStore = Awaited<ReturnType<typeof createPickupStore>>;
 
@@ -232,8 +398,9 @@ export function createPharmacyDiscoveryRouter({ Settings, models, participatingP
     const offers = await liveOffers(id.data);
     res.json({
       offers: [...offers.entries()].map(([productId, offer]) => {
-        const { brand, generic, strength, form, packageLabel, sellingUnit } = offer.product;
-        return { productId, brand, generic, strength, form, packageLabel, sellingUnit, pricePoisha: offer.pricePoisha, available: offer.available, updatedAt: offer.updatedAt };
+        const { brand, generic, strength, form, packageLabel, sellingUnit, prescriptionRequired } = offer.product;
+        return { productId, brand, generic, strength, form, packageLabel, sellingUnit, prescriptionRequired: prescriptionRequired === true,
+          pricePoisha: offer.pricePoisha, available: offer.available, updatedAt: offer.updatedAt };
       }).sort((a, b) => `${a.brand} ${a.strength}`.localeCompare(`${b.brand} ${b.strength}`, 'en', { numeric: true })),
     });
   });
@@ -306,9 +473,9 @@ export function createPharmacyPickupRouter(pickup: PickupStore) {
         const current = await Settings.findOne({ _id: pharmacyId, revision }).session(session).lean();
         if (!current) throw new PickupError(409, 'These settings changed. Reload and try again.');
         const now = new Date();
-        const pending = await Orders.find({ pharmacyId, status: 'pending', pickupAt: { $gte: now } }).select('pickupAt').session(session).lean();
+        const pending = await Orders.find({ pharmacyId, status: { $in: activeStatuses }, pickupAt: { $gte: now } }).select('pickupAt').session(session).lean();
         if (pending.some(order => !isValidSlot({ ...values, leadTimeMinutes: 0, closures: current.closures }, order.pickupAt, now))) {
-          throw new PickupError(409, 'These hours would invalidate a pending pickup order. Keep its pickup time available.');
+          throw new PickupError(409, 'These hours would invalidate an open pickup order. Keep its pickup time available.');
         }
         const written = await Settings.updateOne({ _id: pharmacyId, revision }, { $set: set }, { session });
         if (written.matchedCount !== 1) throw new PickupError(409, 'These settings changed. Reload and try again.');
@@ -326,8 +493,8 @@ export function createPharmacyPickupRouter(pickup: PickupStore) {
     const { pharmacyId, actorId } = res.locals.actor;
     const closure = { _id: randomUUID(), from, to, reason: result.data.reason };
     await pickup.db.transaction(async session => {
-      const pending = await Orders.exists({ pharmacyId, status: 'pending', pickupAt: { $lt: to, $gt: new Date(from.getTime() - 30 * 60_000) } }).session(session);
-      if (pending) throw new PickupError(409, 'This closure overlaps a pending pickup order.');
+      const pending = await Orders.exists({ pharmacyId, status: { $in: activeStatuses }, pickupAt: { $lt: to, $gt: new Date(from.getTime() - 30 * 60_000) } }).session(session);
+      if (pending) throw new PickupError(409, 'This closure overlaps an open pickup order.');
       const written = await Settings.updateOne({ _id: pharmacyId }, {
         $push: { closures: closure }, $inc: { revision: 1 }, $set: { updatedAt: new Date(), updatedBy: actorId },
       }, { session });
@@ -344,11 +511,58 @@ export function createPharmacyPickupRouter(pickup: PickupStore) {
     res.status(204).end();
   });
 
-  // Read-only list of incoming pickup orders; confirming and handing them over is F10 (Module 3).
-  router.get('/orders', async (_req, res) => {
-    const orders = await Orders.find({ pharmacyId: res.locals.actor.pharmacyId })
-      .select('-checkoutId -checkoutFingerprint -accountId').sort({ pickupAt: 1 }).limit(100).lean();
-    res.json({ orders });
+  // F10: incoming pickup orders, 25 per page. Open orders come in pickup-time order, finished ones newest first.
+  router.get('/orders', async (req, res) => {
+    const query = orderListQuery.safeParse(req.query);
+    if (!query.success) throw new PickupError(400, 'Check the order filters.');
+    const { status, reference, page } = query.data;
+    const { pharmacyId } = res.locals.actor;
+    const filter = {
+      pharmacyId,
+      ...(status === 'active' ? { status: { $in: activeStatuses } } : status === 'all' ? {} : { status }),
+      ...(reference && { reference: new RegExp(escapeRegex(reference)) }),
+    };
+    const pageSize = 25;
+    const [rows, counts] = await Promise.all([
+      Orders.find(filter).select(orderProjection).sort(status === 'active' ? { pickupAt: 1, reference: 1 } : { createdAt: -1, reference: 1 })
+        .skip((page - 1) * pageSize).limit(pageSize + 1).lean(),
+      Orders.aggregate<{ _id: OrderStatus; count: number }>([
+        { $match: { pharmacyId, status: { $in: activeStatuses } } }, { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+    ]);
+    res.json({
+      orders: rows.slice(0, pageSize).map(publicOrder), page, hasMore: rows.length > pageSize,
+      activeCounts: Object.fromEntries(counts.map(row => [row._id, row.count])),
+    });
+  });
+
+  const lifecycleStep = (transition: 'confirm' | 'prepare' | 'ready' | 'reject' | 'not-collected', schema: z.ZodType<{ revision: number; reason?: string }>, invalid: string) =>
+    router.post(`/orders/:reference/${transition}`, async (req, res) => {
+      const reference = orderReference.safeParse(req.params.reference);
+      const body = schema.safeParse(req.body);
+      if (!reference.success) throw new PickupError(404, 'Order not found.');
+      if (!body.success) throw new PickupError(400, invalid);
+      const { pharmacyId, actorId } = res.locals.actor;
+      const order = await pickup.transitionOrder({
+        reference: reference.data, transition, actor: 'pharmacy', actorId, scope: { pharmacyId }, revision: body.data.revision, reason: body.data.reason,
+      });
+      res.json({ order });
+    });
+  lifecycleStep('confirm', stepInput, 'Reload the order and try again.');
+  lifecycleStep('prepare', stepInput, 'Reload the order and try again.');
+  lifecycleStep('ready', stepInput, 'Reload the order and try again.');
+  lifecycleStep('reject', rejectInput, 'Give the patient a reason of 3 to 240 characters.');
+  lifecycleStep('not-collected', notCollectedInput, 'A note must be 3 to 240 characters, or left empty.');
+
+  // The patient shows their pickup reference at the counter; it must belong to this pharmacy and be ready.
+  router.post('/orders/handover', async (req, res) => {
+    const body = handoverInput.safeParse(req.body);
+    if (!body.success) throw new PickupError(400, 'Enter the pickup reference and the payment received.');
+    const { pharmacyId, actorId } = res.locals.actor;
+    const order = await pickup.transitionOrder({
+      reference: body.data.reference, transition: 'handover', actor: 'pharmacy', actorId, scope: { pharmacyId }, revision: body.data.revision, handover: body.data,
+    });
+    res.json({ order });
   });
 
   router.use(pickupErrorHandler);
@@ -401,7 +615,8 @@ export function createCartRouter(pickup: PickupStore) {
       pharmacyAvailable: !cart.pharmacyId || Boolean(found),
       lines: lines.map(line => {
         const product = live.get(line.productId)?.product;
-        return { ...line, product: product && { brand: product.brand, generic: product.generic, strength: product.strength, form: product.form, packageLabel: product.packageLabel, sellingUnit: product.sellingUnit } };
+        return { ...line, product: product && { brand: product.brand, generic: product.generic, strength: product.strength, form: product.form,
+          packageLabel: product.packageLabel, sellingUnit: product.sellingUnit, prescriptionRequired: product.prescriptionRequired === true } };
       }),
       totalPoisha,
       pickupAt: cart.pickupAt,
@@ -532,7 +747,7 @@ export function createCartRouter(pickup: PickupStore) {
           const items: OrderLine[] = [];
           for (const line of lines.sort((a,b) => a.productId.localeCompare(b.productId))) {
             const offer = live.get(line.productId)!;
-            const { brand, generic, strength, form, packageLabel, sellingUnit } = offer.product;
+            const { brand, generic, strength, form, packageLabel, sellingUnit, prescriptionRequired } = offer.product;
             if (!(await models.Product.updateOne({ _id: line.productId, active: true, ownerPharmacyId: { $in: [null, pharmacyId] } },
               { $inc: { inventoryUseRevision: 1 } }, { session })).matchedCount) throw versionConflict();
             const stored = offer.balance;
@@ -548,11 +763,12 @@ export function createCartRouter(pickup: PickupStore) {
               fingerprint: createHash('sha256').update(JSON.stringify(action)).digest('hex'), action, before, after, occurredAt: now, ...(batchChanges.length && { batchChanges }) }], { session });
             items.push({ productId: line.productId, brand, generic, strength, form, packageLabel, sellingUnit,
               quantity: line.quantity, unitPricePoisha: line.unitPricePoisha!, lineTotalPoisha: line.lineTotalPoisha,
-              batchAllocations: allocations, legacyUnbatchedUnits: stored.batchManaged ? 0 : line.quantity });
+              ...(prescriptionRequired && { prescriptionRequired: true }), batchAllocations: allocations, legacyUnbatchedUnits: stored.batchManaged ? 0 : line.quantity });
           }
           const order: PickupOrder = { reference, checkoutId, checkoutFingerprint: fingerprint, accountId, patientName: name,
             pharmacyId, pharmacyName: pharmacy.name, pharmacyAddress: settings.address, items, totalPoisha, pickupAt: cart.pickupAt,
-            status: 'pending', paymentMethod: 'pay-at-pharmacy', statusHistory: [{ status: 'pending', at: now, by: accountId }], createdAt: now };
+            status: 'pending', paymentMethod: 'pay-at-pharmacy', statusHistory: [{ status: 'pending', at: now, by: accountId, actor: 'patient' }],
+            createdAt: now, revision: 0, paymentStatus: 'unpaid' };
           await Orders.create([order], { session });
           if (!(await Carts.deleteOne({ accountId, version: cartVersion }, { session })).deletedCount) throw versionConflict();
           return { order, replayed: false };
@@ -574,25 +790,38 @@ export function createCartRouter(pickup: PickupStore) {
 
 /** Patients: their own pickup orders. */
 function patientOrder(order: PickupOrder) {
-  const { items, ...rest } = order;
-  return { ...rest, items: items.map(({ batchAllocations: _batches, legacyUnbatchedUnits: _legacy, ...line }) => line) };
+  const { items, accountId: _account, checkoutId: _checkout, checkoutFingerprint: _fingerprint, statusHistory, ...rest } = order;
+  return { ...rest, statusHistory: statusHistory.map(({ by: _actor, ...entry }) => entry), items: items.map(({ batchAllocations: _batches, legacyUnbatchedUnits: _legacy, ...line }) => line) };
 }
 
-export function createPickupOrderRouter({ Orders, store }: PickupStore) {
+export function createPickupOrderRouter({ Orders, store, transitionOrder }: PickupStore) {
   const router = writeProtectedRouter();
   router.use(patientOnly(store));
 
   router.get('/', async (_req, res) => {
     const orders = await Orders.find({ accountId: res.locals.patient.accountId })
-      .select('-checkoutId -checkoutFingerprint -accountId -items.batchAllocations -items.legacyUnbatchedUnits').sort({ createdAt: -1 }).limit(50).lean();
-    res.json({ orders });
+      .select(orderProjection).sort({ createdAt: -1 }).limit(50).lean();
+    res.json({ orders: orders.map(publicOrder) });
   });
 
   router.get('/:reference', async (req, res) => {
-    const reference = String(req.params.reference).toUpperCase();
-    const order = /^SC-[A-Z0-9]{8}$/.test(reference) &&
-      await Orders.findOne({ reference, accountId: res.locals.patient.accountId }).select('-checkoutId -checkoutFingerprint -accountId -items.batchAllocations -items.legacyUnbatchedUnits').lean();
+    const reference = orderReference.safeParse(req.params.reference);
+    const order = reference.success &&
+      await Orders.findOne({ reference: reference.data, accountId: res.locals.patient.accountId }).select(orderProjection).lean();
     if (!order) throw new PickupError(404, 'Order not found.');
+    res.json({ order: publicOrder(order) });
+  });
+
+  // F10: patients can cancel until the pharmacy marks the order ready; the reserved units go back on sale.
+  router.post('/:reference/cancel', async (req, res) => {
+    const reference = orderReference.safeParse(req.params.reference);
+    const body = stepInput.safeParse(req.body);
+    if (!reference.success) throw new PickupError(404, 'Order not found.');
+    if (!body.success) throw new PickupError(400, 'Reload the order and try again.');
+    const { accountId } = res.locals.patient;
+    const order = await transitionOrder({
+      reference: reference.data, transition: 'cancel', actor: 'patient', actorId: accountId, scope: { accountId }, revision: body.data.revision,
+    });
     res.json({ order });
   });
 

@@ -132,7 +132,7 @@ function publicOfferPipeline(models: InventoryModels, patterns: string[], day = 
 const publicOfferProjection = {
   _id: { $toString: '$_id' }, pharmacyName: '$pharmacy.name',
   brand: '$product.brand', generic: '$product.generic', strength: '$product.strength',
-  form: '$product.form', packageLabel: '$product.packageLabel', sellingUnit: '$product.sellingUnit',
+  form: '$product.form', packageLabel: '$product.packageLabel', sellingUnit: '$product.sellingUnit', prescriptionRequired: { $eq: ['$product.prescriptionRequired', true] },
   pricePoisha: 1, available: 1,
 };
 

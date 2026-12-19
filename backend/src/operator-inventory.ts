@@ -13,7 +13,7 @@ const operatorCommand = inventoryCommand.omit({ actorId: true, pharmacyId: true 
 const day = z.iso.date().optional();
 const historyQuery = z.object({
   product: inventoryKey.optional(),
-  action: z.enum([...inventoryActions, 'pickup-reservation', ...batchActions]).optional(),
+  action: z.enum([...inventoryActions, 'pickup-reservation', 'pickup-release', 'pickup-handover', ...batchActions]).optional(),
   from: day,
   to: day,
   batch: z.uuid().optional(),
@@ -62,7 +62,7 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
     const products = await models.Product.find({
       ownerPharmacyId: { $in: [null, pharmacyId] },
       $or: [{ active: true }, { _id: { $in: offers.map(offer => offer.productId) } }],
-    }).select('brand generic strength form packageLabel sellingUnit active').sort({ brand: 1, strength: 1, _id: 1 }).lean();
+    }).select('brand generic strength form packageLabel sellingUnit active prescriptionRequired').sort({ brand: 1, strength: 1, _id: 1 }).lean();
     res.json({ offers, products });
   });
 
@@ -79,7 +79,7 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
       const totals = batchTotals(offer, lots, today);
       const latest = await models.Movement.findOne(key).sort({ 'after.revision': -1 }).session(session).lean();
       const pending = await db.collection('pickup_orders').aggregate<{ legacy: number; tracked: number }>([
-        { $match: { pharmacyId: key.pharmacyId, status: 'pending' } }, { $unwind: '$items' }, { $match: { 'items.productId': key.productId } },
+        { $match: { pharmacyId: key.pharmacyId, status: { $in: ['pending', 'confirmed', 'preparing', 'ready'] } } }, { $unwind: '$items' }, { $match: { 'items.productId': key.productId } },
         { $group: { _id: null, legacy: { $sum: { $ifNull: ['$items.legacyUnbatchedUnits', '$items.quantity'] } },
           tracked: { $sum: { $sum: '$items.batchAllocations.units' } } } },
       ], { session }).toArray();
@@ -144,13 +144,14 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
     const items = rows.slice(0, pageSize);
     const [products, accounts] = await Promise.all([
       models.Product.find({ _id: { $in: items.map(row => row.productId) } }).select('brand strength form sellingUnit').lean(),
-      store.accounts.find({ _id: { $in: items.map(row => row.actorId).filter(id => Types.ObjectId.isValid(id)) } }).select('name').lean(),
+      store.accounts.find({ _id: { $in: items.map(row => row.actorId).filter(id => Types.ObjectId.isValid(id)) } }).select('name role').lean(),
     ]);
     const catalog = new Map(products.map(product => [product._id, product]));
-    const names = new Map(accounts.map(account => [account._id.toString(), account.name]));
+    // Patients appear as "Pickup order": pharmacy history names only its own staff.
+    const names = new Map(accounts.filter(account => account.role !== 'patient').map(account => [account._id.toString(), account.name]));
     res.json({
       movements: items.map(({ actorId, productId, ...row }) => ({
-        ...row, productId, product: catalog.get(productId), operator: row.action.type === 'pickup-reservation' ? 'Pickup order' : names.get(actorId) ?? 'Pharmacy operator',
+        ...row, productId, product: catalog.get(productId), operator: names.get(actorId) ?? (row.action.type.startsWith('pickup-') ? 'Pickup order' : 'Pharmacy operator'),
       })),
       hasMore: rows.length > pageSize,
     });

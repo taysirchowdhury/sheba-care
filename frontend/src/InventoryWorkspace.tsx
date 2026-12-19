@@ -4,6 +4,7 @@ import { useResource, useStockRefresh, portalHome, type Account } from './client
 import { InventoryDrawer } from './InventoryDrawer';
 import { PickupSettingsPanel } from './PickupSettings';
 import { BatchWorkspace } from './BatchWorkspace';
+import { PharmacyOrders } from './PharmacyOrders';
 import { InventoryHistory } from './InventoryHistory';
 import { OfferResults } from './MedicineOffers';
 import { SignOut } from './PatientAccount';
@@ -124,13 +125,13 @@ function StockTable({ data, manage }: { data: PharmacyInventory; manage: (row: R
   </section>;
 }
 
-export function InventoryWorkspace({ account, view }: { account: Account; view: 'inventory' | 'history' | 'offers' | 'pickup' | 'batches' }) {
+export function InventoryWorkspace({ account, view }: { account: Account; view: 'inventory' | 'history' | 'offers' | 'pickup' | 'batches' | 'orders' }) {
   const history = view === 'history';
   const { data, error, loading, refresh } = useResource<PharmacyInventory>('/pharmacy-inventory');
   useStockRefresh(refresh);
   const [drawer, setDrawer] = useState<'add' | Row | null>(null);
   const [notice, setNotice] = useState('');
-  const title = view === 'batches' ? 'Batches & expiry' : view === 'pickup' ? 'Pickup settings' : history ? 'Movement history' : view === 'offers' ? 'Medicine offers' : 'Inventory';
+  const title = view === 'orders' ? 'Pickup orders' : view === 'batches' ? 'Batches & expiry' : view === 'pickup' ? 'Pickup settings' : history ? 'Movement history' : view === 'offers' ? 'Medicine offers' : 'Inventory';
   const identity = account.provider;
   const existingOffers = new Map(data?.offers.map(offer => [offer.productId, offer]));
   const choices = data?.products.flatMap(product => {
@@ -161,7 +162,8 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
         <a href="/home/pharmacy/batches" aria-current={view === 'batches' ? 'page' : undefined}>Batches &amp; expiry</a>
         <a href={historyPath} aria-current={history ? 'page' : undefined}>Movement history</a>
         <a href={offersPath} aria-current={view === 'offers' ? 'page' : undefined}>Medicine offers</a>
-        <a href="/home/pharmacy/pickup" aria-current={view === 'pickup' ? 'page' : undefined}>Pickup &amp; orders</a>
+        <a href="/home/pharmacy/orders" aria-current={view === 'orders' ? 'page' : undefined}>Pickup orders</a>
+        <a href="/home/pharmacy/pickup" aria-current={view === 'pickup' ? 'page' : undefined}>Pickup settings</a>
       </nav>
       <div className="workspace-user"><p>{account.name}</p><SignOut /></div>
     </aside>
@@ -169,8 +171,8 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
       <div className="workspace-bar"><span>Pharmacy</span><span aria-hidden="true">/</span><strong>{title}</strong><ThemeSwitch /></div>
       <main id="main-content" className="inventory-main">
         <div className="page-heading">
-          <div><p className="eyebrow">Stock &amp; availability</p><h1>{title}</h1>
-            <p>{view === 'batches' ? 'Reconcile stock, manage expiry and inspect batch movements.' : view === 'pickup' ? 'Manage pickup availability and incoming orders.' : history ? 'Stock movements and price changes.' : view === 'offers'
+          <div><p className="eyebrow">{view === 'orders' ? 'Pharmacy pickup' : 'Stock & availability'}</p><h1>{title}</h1>
+            <p>{view === 'orders' ? 'Confirm, prepare and hand over orders. Updates appear live.' : view === 'batches' ? 'Reconcile stock, manage expiry and inspect batch movements.' : view === 'pickup' ? 'Manage pickup hours, pickup windows and closures.' : history ? 'Stock movements and price changes.' : view === 'offers'
               ? identity?.organization : 'Medicine listings, stock and pricing.'}</p></div>
           {view === 'inventory' && data && !error && <button className="button"
             onClick={() => { setNotice(''); setDrawer('add'); }}>＋ Add medicine</button>}
@@ -178,7 +180,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
         {notice && <p className="inventory-notice" role="status">{notice}</p>}
         {error && <p className="message" role="alert">{error} <button className="text-link ml-2" onClick={refresh}>Try again</button></p>}
         {loading && !data && <p role="status">Loading inventory…</p>}
-        {view === 'pickup' ? <PickupSettingsPanel /> : !error && data && <>
+        {view === 'orders' ? <PharmacyOrders /> : view === 'pickup' ? <PickupSettingsPanel /> : !error && data && <>
           {view !== 'batches' && <StockMetrics offers={activeOffers} />}
           {view === 'batches' ? <BatchWorkspace data={{ ...data, offers: activeOffers }} refreshInventory={refresh} /> : history ? <InventoryHistory products={data.products} /> : view === 'offers' ? <OfferResults offers={offered} />
             : <StockTable data={{ products: data.products, offers: activeOffers }}

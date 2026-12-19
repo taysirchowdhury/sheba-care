@@ -14,6 +14,7 @@ export interface CatalogProduct {
   packageLabel: string;
   sellingUnit: string;
   active: boolean;
+  prescriptionRequired?: boolean;
 }
 interface Filters { forms: string[]; strengths: string[]; packages: string[] }
 interface Favorite extends CatalogProduct { savedAt: string }
@@ -32,10 +33,16 @@ function useDebounced<T>(value: T, delay = 300) {
 
 export const medicineTitle = (product: Pick<CatalogProduct, 'brand' | 'strength'>) => `${product.brand} ${product.strength}`;
 
+/** F10: prescription-only medicines are handed over only after the pharmacy checks a valid prescription. */
+export function RxBadge() {
+  return <span className="stock-badge rx-badge"><abbr title="Prescription">Rx</abbr> · Prescription needed at pickup</span>;
+}
+
 function ProductCard({ product }: { product: CatalogProduct }) {
   return <li className="public-offer catalog-product-card">
     <span className="catalog-product-icon"><CareIcon kind="medicine" /></span><div className="catalog-product-body"><h3><a className="text-link" href={`/medicines/${product._id}`}>{medicineTitle(product)}</a></h3>
     <p>{product.generic}</p>
+    {product.prescriptionRequired && <RxBadge />}
     <dl className="catalog-facts">
       <div><dt>Form</dt><dd>{product.form}</dd></div>
       <div><dt>Pack</dt><dd>{product.packageLabel}</dd></div>
@@ -163,6 +170,7 @@ export function MedicineDetails({ id, account }: { id: string; account: Account 
         <div><dt>Dosage form</dt><dd>{product.form}</dd></div>
         <div><dt>Pack size</dt><dd>{product.packageLabel}</dd></div>
         <div><dt>Sold per</dt><dd>{product.sellingUnit}</dd></div>
+        {product.prescriptionRequired && <div><dt>Prescription</dt><dd>Required: bring a valid prescription when you collect it</dd></div>}
       </dl>
     </section>
     <p className="mt-4"><a className="text-link" href={`/medicine-offers?${new URLSearchParams(Object.fromEntries(["brand","generic","strength","form","packageLabel","sellingUnit"].map(key => [key, String(product[key as keyof CatalogProduct])])))}`}>Check pharmacy prices and stock →</a></p>
