@@ -40,6 +40,8 @@ export const actionLabel = {
   clear: 'Stock cleared',
   remove: 'Medicine removed',
   'pickup-reservation': 'Pickup stock reserved',
+  'pickup-release': 'Pickup reservation released',
+  'pickup-handover': 'Pickup handed over',
 };
 
 export type Action = keyof typeof actionLabel;

@@ -15,16 +15,25 @@ interface Product {
   identityKey?: string;
   revision?: number;
   inventoryUseRevision?: number;
+  // F10: staff must check a prescription for these medicines at pickup handover.
+  prescriptionRequired?: boolean;
 }
 interface Pharmacy { _id: string; name: string; verified: boolean; active: boolean; checkoutEpoch?: number }
 interface Membership { actorId: string; pharmacyId: string; active: boolean }
 interface Offer extends Balance { pharmacyId: string; productId: string; updatedAt: Date }
+/** Stock effects of pickup orders: reserved at checkout (F05), then released or handed over (F10). */
+export interface PickupMovement {
+  type: 'pickup-reservation' | 'pickup-release' | 'pickup-handover';
+  units: number;
+  reference: string;
+  reason?: string;
+}
 interface Movement {
   commandId: string;
   pharmacyId: string;
   productId: string;
   actorId: string;
-  action: InventoryCommand['action'] | { type: 'pickup-reservation'; units: number; reference: string };
+  action: InventoryCommand['action'] | PickupMovement;
   before: Balance | null;
   after: Balance;
   occurredAt: Date;
@@ -55,6 +64,7 @@ const product = new Schema<Product>({
   identityKey: String,
   revision: Number,
   inventoryUseRevision: Number,
+  prescriptionRequired: Boolean,
 });
 // Only shared catalog records carry an identityKey, so pharmacy-private entries are unaffected.
 product.index({ identityKey: 1 }, { unique: true, partialFilterExpression: { identityKey: { $type: 'string' } } });

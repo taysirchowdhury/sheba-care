@@ -11,7 +11,7 @@ const operatorCommand = inventoryCommand.omit({ actorId: true, pharmacyId: true 
 const day = z.iso.date().optional();
 const historyQuery = z.object({
   product: inventoryKey.optional(),
-  action: z.enum([...inventoryActions, 'pickup-reservation']).optional(),
+  action: z.enum([...inventoryActions, 'pickup-reservation', 'pickup-release', 'pickup-handover']).optional(),
   from: day,
   to: day,
   order: z.enum(['newest', 'oldest']).default('newest'),
@@ -109,13 +109,14 @@ export function createOperatorInventoryRouter(db: Connection, store: AccountStor
     const items = rows.slice(0, pageSize);
     const [products, accounts] = await Promise.all([
       models.Product.find({ _id: { $in: items.map(row => row.productId) } }).select('brand strength form sellingUnit').lean(),
-      store.accounts.find({ _id: { $in: items.map(row => row.actorId).filter(id => Types.ObjectId.isValid(id)) } }).select('name').lean(),
+      store.accounts.find({ _id: { $in: items.map(row => row.actorId).filter(id => Types.ObjectId.isValid(id)) } }).select('name role').lean(),
     ]);
     const catalog = new Map(products.map(product => [product._id, product]));
-    const names = new Map(accounts.map(account => [account._id.toString(), account.name]));
+    // Patients appear as "Pickup order": pharmacy history names only its own staff.
+    const names = new Map(accounts.filter(account => account.role !== 'patient').map(account => [account._id.toString(), account.name]));
     res.json({
       movements: items.map(({ actorId, productId, ...row }) => ({
-        ...row, productId, product: catalog.get(productId), operator: row.action.type === 'pickup-reservation' ? 'Pickup order' : names.get(actorId) ?? 'Pharmacy operator',
+        ...row, productId, product: catalog.get(productId), operator: names.get(actorId) ?? (row.action.type.startsWith('pickup-') ? 'Pickup order' : 'Pharmacy operator'),
       })),
       hasMore: rows.length > pageSize,
     });

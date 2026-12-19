@@ -11,6 +11,7 @@ import { createProviderReviewRouter } from './providers.ts';
 import { createCatalogStore, createCatalogRouter, createCatalogAdminRouter } from './catalog.ts';
 import { createPickupStore, createCartRouter, createPharmacyDiscoveryRouter } from './pickup.ts';
 import { pickupSettingsInput, closureInput, dhakaClock, dhakaInstant } from './pickup-rules.ts';
+import { isActive } from './fulfillment-rules.ts';
 import { changeInventory, pharmacyProductId } from './inventory.ts';
 import { newMedicine, type InventoryCommand, type NewMedicine } from './stock.ts';
 import { identityKey } from './catalog-rules.ts';
@@ -316,7 +317,8 @@ async function main() {
     const orders = await pickup.Orders.find({accountId:{$in:patientIds}}).lean();
     const reservationSum = new Map<string,number>();
     for (const order of orders) {
-      if (order.status !== 'pending' || order.totalPoisha !== order.items.reduce((sum, item)=>sum+item.quantity*item.unitPricePoisha,0)) throw new Error('Seed order invariant failed.');
+      if (order.totalPoisha !== order.items.reduce((sum, item)=>sum+item.quantity*item.unitPricePoisha,0)) throw new Error('Seed order invariant failed.');
+      if (!isActive(order.status)) continue; // F10: finished orders no longer hold reserved stock
       for (const line of order.items) {
         const key = order.pharmacyId+':'+line.productId;
         reservationSum.set(key,(reservationSum.get(key)??0)+line.quantity);
