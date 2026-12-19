@@ -39,3 +39,55 @@ export async function createPaymentStore(db: Connection) {
   await Payments.createIndexes();
   return Payments;
 }
+
+// F09: shurjoPay Sandbox test-payment attempts. environment is always 'sandbox': no real money moves.
+// The patient's phone number is sent to the sandbox for the attempt and deliberately not stored here.
+export type SandboxAttemptStatus = 'started' | 'initiated' | 'verified' | 'failed' | 'cancelled' | 'unverified' | 'error';
+export interface SandboxAttempt {
+  customerOrderId: string; // the order id we send to shurjoPay, unique per attempt
+  orderReference: string;
+  pharmacyId: string;
+  accountId: string;
+  environment: 'sandbox';
+  amountPoisha: number;
+  currency: 'BDT';
+  status: SandboxAttemptStatus;
+  active?: boolean;
+  checkoutUrl?: string;
+  appliedToOrder?: boolean;
+  spOrderId?: string; // shurjoPay's payment id
+  spCode?: string;
+  bankTrxId?: string;
+  createdAt: Date;
+  updatedAt: Date;
+  verifiedAt?: Date;
+}
+const sandboxAttemptSchema = new Schema<SandboxAttempt>({
+  customerOrderId: { type: String, required: true, unique: true },
+  orderReference: { type: String, required: true },
+  pharmacyId: { type: String, required: true },
+  accountId: { type: String, required: true },
+  environment: { type: String, required: true, enum: ['sandbox'] },
+  amountPoisha: { type: Number, required: true },
+  currency: { type: String, required: true },
+  status: { type: String, required: true },
+  active: Boolean,
+  checkoutUrl: String,
+  appliedToOrder: Boolean,
+  spOrderId: String,
+  spCode: String,
+  bankTrxId: String,
+  createdAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true },
+  verifiedAt: Date,
+}, { versionKey: false });
+sandboxAttemptSchema.index({ spOrderId: 1 }, { unique: true, partialFilterExpression: { spOrderId: { $type: 'string' } } });
+sandboxAttemptSchema.index({ orderReference: 1, createdAt: -1 });
+sandboxAttemptSchema.index({ orderReference: 1, active: 1 }, { unique: true, partialFilterExpression: { active: true } });
+
+export async function createSandboxAttemptStore(db: Connection) {
+  const Attempts = db.model('PickupSandboxPayment', sandboxAttemptSchema, 'pickup_sandbox_payments');
+  await Attempts.createCollection();
+  await Attempts.createIndexes();
+  return Attempts;
+}
