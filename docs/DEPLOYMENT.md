@@ -6,7 +6,7 @@ This is a public coursework demonstration, not a production healthcare service. 
 
 Merge the reviewed deployment branch into `main` only after `npm run build` and `npm test` pass. Keep private environment files, passwords, seed credentials and generated local test files out of version control.
 
-The root `vercel.mjs` uses the Vercel build environment to generate its routing configuration. The root `render.yaml` provides an optional free web-service Blueprint; the equivalent manual settings are below.
+The root `vercel.json` defines static routing to the deployed Render backend. If the backend hostname changes, update both the API rewrite destination and VITE_SHEBA_BACKEND_ORIGIN. The root `render.yaml` provides an optional free web-service Blueprint; the equivalent manual settings are below.
 
 ## 2. Atlas
 
@@ -40,7 +40,7 @@ If the Vercel production domain is not known yet, temporarily set APP_ORIGIN to 
 
 ## 4. Vercel (frontend)
 
-Create a project by importing the same GitHub repo. Use the repository root (`.`), not the frontend subdirectory, so both the lockfile and root Vercel config are available. Choose Vite and Node 24 when required. Programmatic config sets the install command, build command and frontend output. If prompted, use:
+Create a project by importing the same GitHub repo. Use the repository root (`.`), not the frontend subdirectory, so both the lockfile and root Vercel config are available. Choose Vite and Node 24 when required. Static vercel.json configuration sets the install command, build command and frontend output. If prompted, use:
 
 - Install: `npm ci --include=dev`
 - Build: `npm run build --workspace frontend`
