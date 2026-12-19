@@ -7,6 +7,7 @@ import { createOperatorInventoryRouter } from './operator-inventory.ts';
 import { createProviderReviewRouter } from './providers.ts';
 import { ensureInventoryCollections, inventoryModels } from './models.ts';
 import { listPublicOffers } from './inventory.ts';
+import { createAppointments } from './appointments.ts';
 import { createConsultationSchedules } from './doctor-schedule.ts';
 import { createDoctorDiscovery } from './doctor-practice.ts';
 import { createCareDirectoryRouter } from './care-directory.ts';
@@ -31,6 +32,9 @@ async function start() {
   const consultation = await createConsultationSchedules(db, accounts);
   app.use('/api/v1/doctor-schedule', consultation.doctor);
   app.use('/api/v1/doctor-availability', consultation.availability);
+  const appointments = await createAppointments(db, accounts, consultation);
+  app.use('/api/v1/appointments', appointments.patient);
+  app.use('/api/v1/doctor-appointments', appointments.doctor);
   app.use('/api/v1/provider-applications', createProviderReviewRouter(db, accounts, models));
   app.use('/api/v1/pharmacy-inventory', createOperatorInventoryRouter(db, accounts, models));
   app.use('/api/v1/assistant', await createAssistantRouter(db, accounts, models));

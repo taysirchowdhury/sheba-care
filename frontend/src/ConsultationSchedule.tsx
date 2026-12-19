@@ -1,6 +1,7 @@
+import { BookingReview, type AppointmentPractice, type AppointmentSlot } from './AppointmentPages';
 import { useEffect, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
-import { messageFor, request, useResource } from './client';
+import { messageFor, request, useResource, type Account } from './client';
 
 const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const timeZone = 'Asia/Dhaka';
@@ -213,9 +214,11 @@ export function DoctorSchedulePage() {
   }
 }
 
-export function DoctorAvailability({ doctorId }: { doctorId: string }) {
-  const [date, setDate] = useState('');
-  const [draftDate, setDraftDate] = useState('');
+export function DoctorAvailability({ doctorId, account, sessionReady }: { doctorId: string; account: Account | null; sessionReady: boolean }) {
+  const initialDate = new URLSearchParams(window.location.search).get('date') ?? '';
+  const [date, setDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : '');
+  const [draftDate, setDraftDate] = useState(date);
+  const [selection, setSelection] = useState<{ doctor: AppointmentPractice; slot: AppointmentSlot; key: string } | null>(null);
   const query = date ? `?date=${encodeURIComponent(date)}` : '';
   const { data, loading, error, refresh } = useResource<PublicAvailability>(`/doctor-availability/${doctorId}${query}`);
   useAvailabilityRefresh(refresh);
@@ -237,17 +240,17 @@ export function DoctorAvailability({ doctorId }: { doctorId: string }) {
       <div className="consult-panel-heading"><div><h2 id="consult-public-heading">Available consultations</h2>
         <p>Times in Dhaka local time</p></div>
         {data && <form className="consult-date-form" onSubmit={event => {
-          event.preventDefault(); setDate(draftDate || data.date);
+          event.preventDefault(); setDate(draftDate || data.date); setSelection(null);
         }}>
           <label>Consultation date<input type="date" required min={data.today} max={data.lastDate}
-            value={draftDate || date || data.date} onChange={event => setDraftDate(event.target.value)} /></label>
-          <button className="button secondary" type="submit">Show date</button>
+            disabled={Boolean(selection)} value={draftDate || date || data.date} onChange={event => setDraftDate(event.target.value)} /></label>
+          <button className="button secondary" type="submit" disabled={Boolean(selection)}>Show date</button>
         </form>}
       </div>
       {data && <div className="consult-day-picker" aria-label="Upcoming dates">
         {Array.from({ length: 7 }, (_, index) => nextDate(data.today, index)).map(day => <button key={day}
-          type="button" className="button secondary" aria-pressed={day === (date || data.date)}
-          onClick={() => { setDate(day); setDraftDate(day); }}>{labelDate(day)}</button>)}
+          type="button" className="button secondary" disabled={Boolean(selection)} aria-pressed={day === (date || data.date)}
+          onClick={() => { setDate(day); setDraftDate(day); setSelection(null); }}>{labelDate(day)}</button>)}
       </div>}
       {error ? <div className="doctor-empty" role="alert"><p>{error}</p>
         <button className="button secondary" onClick={() => { setDraftDate(''); setDate(''); refresh(); }}>Retry today</button></div>
@@ -258,8 +261,16 @@ export function DoctorAvailability({ doctorId }: { doctorId: string }) {
               <ul className="consult-slot-grid">{data.slots.map(slot => <li key={slot.startAt}>
                 <strong>{clockFormat.format(new Date(slot.startAt))} – {clockFormat.format(new Date(slot.endAt))}</strong>
                 <span>{slot.remaining} {slot.remaining === 1 ? 'place' : 'places'} available</span>
+                {sessionReady && account?.role === 'patient' && <button type="button" className="button secondary appointment-select-slot"
+                  aria-pressed={selection?.slot.startAt === slot.startAt} disabled={loading || Boolean(selection)} onClick={() => setSelection({ doctor: data.doctor, slot, key: crypto.randomUUID() })}>{selection?.slot.startAt === slot.startAt ? 'Selected time' : 'Select time'}</button>}
               </li>)}</ul>}
           </div>}
     </section>
+    {sessionReady && !account && doctor && data?.slots.length ? <section className="consult-panel appointment-signin">
+      <div><h2>Book a consultation</h2><p>Sign in as a patient to reserve an available time.</p></div>
+      <a className="button" href={'/login?returnTo=' + encodeURIComponent('/doctors/' + doctorId + '/availability?date=' + data.date)}>Sign in to book</a>
+    </section> : null}
+    {account?.role === 'patient' && selection && <BookingReview key={selection.key} doctorId={doctorId} doctor={selection.doctor} slot={selection.slot}
+      close={() => setSelection(null)} onBooked={refresh} />}
   </main>;
 }
