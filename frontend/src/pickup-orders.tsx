@@ -1,5 +1,5 @@
+import { createLiveSocket } from './client';
 import { useEffect } from 'react';
-import { io } from 'socket.io-client';
 
 // F10: pickup order types, status wording and live updates shared by the patient and pharmacy screens.
 
@@ -68,7 +68,7 @@ export function OrderTimeline({ order }: { order: Pick<PickupOrder, 'statusHisto
  */
 export function useOrderUpdates(refresh: () => void) {
   useEffect(() => {
-    const socket = io();
+    const socket = createLiveSocket();
     socket.on('connect', refresh);
     socket.on('pickup-orders:changed', refresh);
     const poll = window.setInterval(refresh, 10_000);

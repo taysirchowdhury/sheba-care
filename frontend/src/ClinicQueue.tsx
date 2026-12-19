@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { io } from 'socket.io-client';
-import { messageFor, request, useResource } from './client';
+import { createLiveSocket, messageFor, request, useResource } from './client';
 
 type QueueState = 'waiting' | 'called' | 'skipped' | 'completed' | 'dismissed';
 type Action = 'call' | 'recall' | 'skip' | 'return' | 'complete' | 'dismiss';
@@ -17,7 +16,7 @@ const isActive = (state:QueueState) => ['waiting','called','skipped'].includes(s
 
 function useQueueRefresh(refresh:()=>void) {
   useEffect(()=>{
-    const socket=io(); let timer:number|undefined;
+    const socket=createLiveSocket(); let timer:number|undefined;
     const invalidate=()=>{window.clearTimeout(timer);timer=window.setTimeout(refresh,180);};
     const visible=()=>{if(document.visibilityState==='visible')invalidate();};
     socket.on('connect',invalidate);socket.on('clinic-queue:changed',invalidate);

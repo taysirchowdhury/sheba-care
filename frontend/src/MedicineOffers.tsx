@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
-import { useResource } from './client';
+import { createLiveSocket, useResource } from './client';
 import { taka } from './inventory-view';
 
 export interface PublicOffer {
@@ -106,7 +105,7 @@ export function MedicineOffers() {
   const { data, loading, error, refresh } = useResource<{ offers: PublicOffer[] }>('/medicine-offers');
   const [live, setLive] = useState<boolean | null>(null);
   useEffect(() => {
-    const socket = io();
+    const socket = createLiveSocket();
     socket.on('connect', refresh);
     socket.on('medicine-offers:changed', refresh);
     socket.on('medicine-offers:live', setLive);

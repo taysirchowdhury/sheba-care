@@ -1,7 +1,6 @@
 import { BookingReview, type AppointmentPractice, type AppointmentSlot } from './AppointmentPages';
 import { useEffect, useState, type FormEvent } from 'react';
-import { io } from 'socket.io-client';
-import { messageFor, request, useResource, type Account } from './client';
+import { createLiveSocket, messageFor, request, useResource, type Account } from './client';
 
 const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const timeZone = 'Asia/Dhaka';
@@ -34,7 +33,7 @@ function nextDate(date: string, days: number) {
 
 function useAvailabilityRefresh(refresh: () => void) {
   useEffect(() => {
-    const socket = io();
+    const socket = createLiveSocket();
     let timer: number | undefined;
     function invalidate() {
       window.clearTimeout(timer);
