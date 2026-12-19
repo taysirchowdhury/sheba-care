@@ -129,6 +129,7 @@ export function PharmacyPage({ id, account }: { id: string; account: Account | n
   const details = useResource<PharmacyDetail>(`/pharmacies/${encodeURIComponent(id)}`);
   const offers = useResource<{ offers: PharmacyOffer[] }>(`/pharmacies/${encodeURIComponent(id)}/offers`);
   const [search, setSearch] = useState('');
+  const [selectedProduct,setSelectedProduct] = useState(() => new URLSearchParams(window.location.search).get('product') ?? '');
   useLiveRefresh(offers.refresh);
   useLiveRefresh(details.refresh);
   const pharmacy = details.data;
@@ -141,7 +142,7 @@ export function PharmacyPage({ id, account }: { id: string; account: Account | n
 
   const term = search.trim().toLowerCase();
   const shown = offers.data?.offers.filter(offer =>
-    `${offer.brand} ${offer.generic} ${offer.strength} ${offer.form}`.toLowerCase().includes(term)) ?? [];
+    (!selectedProduct || offer.productId === selectedProduct) && `${offer.brand} ${offer.generic} ${offer.strength} ${offer.form}`.toLowerCase().includes(term)) ?? [];
   return <main id="main-content" className="offers-page">
     <a className="text-link" href="/pharmacy-pickup">← All pharmacies</a>
     <div className="page-heading mt-4">
@@ -168,11 +169,12 @@ export function PharmacyPage({ id, account }: { id: string; account: Account | n
     <section className="inventory-panel mt-6" aria-labelledby="pharmacy-offers">
       <div className="inventory-panel-title"><h2 id="pharmacy-offers">Medicines for pickup</h2></div>
       <div className="inventory-toolbar">
+        {selectedProduct && <button className="button secondary" onClick={()=>setSelectedProduct('')}>Show all medicines</button>}
         <input type="search" aria-label="Search this pharmacy" placeholder="Search medicine, generic name or strength…" value={search} onChange={event => setSearch(event.target.value)} />
       </div>
       {offers.error ? <p className="panel-message" role="alert">{offers.error}</p>
         : offers.loading && !offers.data ? <p className="panel-message" role="status">Loading medicines…</p>
-        : !shown.length ? <p className="panel-message">{search ? 'No medicines match your search.' : 'This pharmacy has no medicines listed yet.'}</p>
+        : !shown.length ? <p className="panel-message">{selectedProduct ? 'The selected offer is no longer shown. Choose Show all medicines to browse.' : search ? 'No medicines match your search.' : 'This pharmacy has no medicines listed yet.'}</p>
         : <ul className="public-offer-grid">{shown.map(offer => <li key={offer.productId} className="public-offer">
           <h3>{offer.brand} {offer.strength}</h3>
           <p>{offer.generic} · {offer.form} · {offer.packageLabel}</p>

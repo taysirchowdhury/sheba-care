@@ -353,7 +353,7 @@ export async function createPickupStore(db: Connection, models: InventoryModels,
 
   return { Settings, Carts, Orders, Payments, SandboxAttempts, participatingPharmacy, liveOffers, transitionOrder, orderRooms, store, models, db };
 }
-type PickupStore = Awaited<ReturnType<typeof createPickupStore>>;
+export type PickupStore = Awaited<ReturnType<typeof createPickupStore>>;
 
 function publicSchedule(settings: PickupSettings, now: Date) {
   const status = openStatus(settings, now);

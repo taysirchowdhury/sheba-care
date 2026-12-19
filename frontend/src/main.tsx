@@ -1,3 +1,4 @@
+import { ComparisonPage, SavedComparisons } from './ComparisonPage';
 import { useEffect } from 'react';
 import { CareHome } from './CareHome';
 import { CareDirectory } from './CareDirectory';
@@ -22,6 +23,7 @@ import './doctor-discovery.css';
 import './consultation-schedule.css';
 import './appointments.css';
 import './batches.css';
+import './comparison.css';
 
 function PageNotFound() {
   return <main id="main-content" className="content-narrow">
@@ -43,22 +45,24 @@ const availabilityDoctorId = path.match(/^\/doctors\/([a-f0-9]{24})\/availabilit
 const discoveryPage = path === '/doctors' ? 'doctor' : path === '/pharmacies' ? 'pharmacy' : undefined;
 const isCareHome = path === '/' || path === '/home';
 const medicineId = path.match(/^\/medicines\/([a-zA-Z0-9-]{1,100})$/)?.[1];
+const comparisonId = path.match(/^\/medicines\/([a-zA-Z0-9-]{1,100})\/comparison$/)?.[1];
+const savedComparisons = path === '/saved-comparisons';
 const adminCatalog = path === '/home/admin/catalog';
 const pharmacyId = path.match(/^\/pharmacies\/([a-zA-Z0-9-]{1,100})$/)?.[1];
 const patientPickup = path === '/cart' || path === '/orders' || path === '/orders/payment-return';
 const pickupPage = path === '/pharmacy-pickup' || Boolean(pharmacyId) || patientPickup;
-const medicinePage = path === '/medicine-offers' || path === '/medicines' || Boolean(medicineId);
-const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView || doctorPractice || doctorSchedule || doctorAppointments || availabilityDoctorId || medicinePage || adminCatalog || pickupPage || patientAppointments;
+const medicinePage = path === '/medicine-offers' || path === '/medicines' || Boolean(medicineId || comparisonId);
+const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView || doctorPractice || doctorSchedule || doctorAppointments || availabilityDoctorId || medicinePage || adminCatalog || pickupPage || patientAppointments || savedComparisons;
 
 function App() {
   const { data, error, loading, refresh } = useResource<{ account: Account | null }>('/auth/session', true);
   const account = data?.account ?? null;
   const home = account ? portalHome[account.role] : '/';
-  const requestedRole: Role | undefined = patientPickup || patientAppointments || path === '/home' || path === '/account' || path === '/login' || path === '/signup' ? 'patient'
+  const requestedRole: Role | undefined = patientPickup || patientAppointments || savedComparisons || path === '/home' || path === '/account' || path === '/login' || path === '/signup' ? 'patient'
     : applicant ?? entrance ?? (doctorPractice || doctorSchedule || doctorAppointments ? 'doctor' : pharmacyView ? 'pharmacy' : adminCatalog ? 'admin' : undefined);
   const wrongPortal = Boolean(account && requestedRole && requestedRole !== account.role);
   const target = data && !wrongPortal && (account && (path === '/' || path === '/login' || path === '/signup' || applicant)
-    ? (account.role === 'patient' && (path === '/login' || path === '/signup') ? patientBookingReturn() ?? home : home) : !account && (path === '/home' || path === '/account' || patientPickup || patientAppointments) ? '/login' : !account && (doctorPractice || doctorSchedule || doctorAppointments) ? portalHome.doctor : !account && pharmacyView ? portalHome.pharmacy : !account && adminCatalog ? portalHome.admin : null);
+    ? (account.role === 'patient' && (path === '/login' || path === '/signup') ? patientBookingReturn() ?? home : home) : !account && (path === '/home' || path === '/account' || patientPickup || patientAppointments || savedComparisons) ? '/login' : !account && (doctorPractice || doctorSchedule || doctorAppointments) ? portalHome.doctor : !account && pharmacyView ? portalHome.pharmacy : !account && adminCatalog ? portalHome.admin : null);
 
   useEffect(() => {
     if (target) window.location.replace(target);
@@ -71,7 +75,7 @@ function App() {
 
   const pharmacyWorkspace = account?.role === 'pharmacy' && account.provider?.status === 'approved' &&
     (entrance === 'pharmacy' || pharmacyView);
-  const title = patientAppointments ? 'My appointments' : doctorAppointments ? 'Appointments' : patientPickup ? (path === '/cart' ? 'Your cart' : path === '/orders/payment-return' ? 'Test payment' : 'My orders') : pharmacyView === 'orders' ? 'Pickup orders' : pharmacyView === 'batches' ? 'Batches & expiry' : pharmacyView === 'pickup' ? 'Pickup settings' : pickupPage ? 'Pharmacy pickup' : path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
+  const title = savedComparisons ? 'Saved comparisons' : comparisonId ? 'Compare pharmacy offers' : patientAppointments ? 'My appointments' : doctorAppointments ? 'Appointments' : patientPickup ? (path === '/cart' ? 'Your cart' : path === '/orders/payment-return' ? 'Test payment' : 'My orders') : pharmacyView === 'orders' ? 'Pickup orders' : pharmacyView === 'batches' ? 'Batches & expiry' : pharmacyView === 'pickup' ? 'Pickup settings' : pickupPage ? 'Pharmacy pickup' : path === '/medicines' || medicineId || adminCatalog ? 'Medicine catalog' : (path === '/medicine-offers' || pharmacyView === 'offers') ? 'Medicine offers' : pharmacyView === 'history' ? 'Movement history'
     : entrance === 'pharmacy' && pharmacyWorkspace ? 'Inventory'
     : entrance === 'admin' && account?.role === 'admin' ? 'Provider applications'
     : doctorSchedule ? 'Consultation schedule'
@@ -95,6 +99,7 @@ function App() {
 
   const content = path === '/medicine-offers' ? <MedicineOffers />
     : path === '/medicines' ? <MedicineCatalog />
+    : comparisonId ? <ComparisonPage id={comparisonId} account={account} />
     : medicineId ? <MedicineDetails id={medicineId} account={account} />
     : path === '/pharmacy-pickup' ? <PharmacyFinder />
     : pharmacyId ? <PharmacyPage id={pharmacyId} account={account} />
@@ -111,6 +116,7 @@ function App() {
     : path === '/signup' || applicant ? <AccountsPage mode="signup" role={applicant} />
     : path === '/login' || entrance && !account ? <AccountsPage mode="login" role={entrance} />
     : path === '/account' && account ? <PatientAccount account={account} />
+    : savedComparisons && account?.role === 'patient' ? <SavedComparisons />
     : patientAppointments && account?.role === 'patient' ? <AppointmentsPage />
     : path === '/cart' && account?.role === 'patient' ? <CartPage />
     : path === '/orders' && account?.role === 'patient' ? <MyOrders />
@@ -118,10 +124,10 @@ function App() {
     : <PageNotFound />;
 
   return <div className="site">{skip}
-    <header className={`site-header ${isCareHome || discoveryPage || availabilityDoctorId || medicinePage || pickupPage || patientAppointments || path === '/account' ? 'care-site-header' : ''}`}>
+    <header className={`site-header ${isCareHome || discoveryPage || availabilityDoctorId || medicinePage || pickupPage || patientAppointments || savedComparisons || path === '/account' ? 'care-site-header' : ''}`}>
       <div className="site-bar">
         <a className="brand" href={home}><img src="/sheba-mark.svg" alt="" width="37" height="37" /><span>Sheba-Care</span></a>
-        {(isCareHome || discoveryPage || availabilityDoctorId || medicinePage || pickupPage || patientAppointments || path === '/account') && <nav className="care-navigation" aria-label="Care navigation">
+        {(isCareHome || discoveryPage || availabilityDoctorId || medicinePage || pickupPage || patientAppointments || savedComparisons || path === '/account') && <nav className="care-navigation" aria-label="Care navigation">
           <a href="/doctors" aria-current={path === '/doctors' || availabilityDoctorId ? 'page' : undefined}>Doctors</a>
           <a href="/pharmacies" aria-current={path === '/pharmacies' || pickupPage && !patientPickup ? 'page' : undefined}>Pharmacies</a>
           <a href="/medicine-offers" aria-current={medicinePage ? 'page' : undefined}>Medicines</a>

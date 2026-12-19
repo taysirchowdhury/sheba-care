@@ -15,6 +15,7 @@ import { createCareDirectoryRouter } from './care-directory.ts';
 import { createAssistantRouter } from './assistant.ts';
 import { createCartRouter, createPharmacyDiscoveryRouter, createPharmacyPickupRouter, createPickupOrderRouter, createPickupStore } from './pickup.ts';
 import { createCatalogAdminRouter, createCatalogRouter, createCatalogStore } from './catalog.ts';
+import { createComparisonStore, createComparisonRouter } from './comparison.ts';
 import { createShurjopaySandbox, sandboxCredentials } from './shurjopay-sandbox.ts';
 
 async function start() {
@@ -50,6 +51,7 @@ async function start() {
   const sandbox = sandboxCredentials();
   app.use('/api/v1/pickup-orders', createPickupOrderRouter(pickup, sandbox && createShurjopaySandbox(sandbox)));
   app.use('/api/v1/pharmacy-pickup', createPharmacyPickupRouter(pickup));
+  app.use('/api/v1', createComparisonRouter(accounts, models, pickup, await createComparisonStore(db)));
 
   app.get('/api/v1/health', async (_req, res) => {
     try {
