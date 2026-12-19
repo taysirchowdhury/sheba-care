@@ -12,6 +12,7 @@ import { createCareDirectoryRouter } from './care-directory.ts';
 import { createAssistantRouter } from './assistant.ts';
 import { createCartRouter, createPharmacyDiscoveryRouter, createPharmacyPickupRouter, createPickupOrderRouter, createPickupStore } from './pickup.ts';
 import { createCatalogAdminRouter, createCatalogRouter, createCatalogStore } from './catalog.ts';
+import { createShurjopaySandbox, sandboxCredentials } from './shurjopay-sandbox.ts';
 
 async function start() {
   const port = Number(process.env.PORT ?? 5000);
@@ -36,7 +37,9 @@ async function start() {
   const pickup = await createPickupStore(db, models, accounts);
   app.use('/api/v1/pharmacies', createPharmacyDiscoveryRouter(pickup));
   app.use('/api/v1/cart', createCartRouter(pickup));
-  app.use('/api/v1/pickup-orders', createPickupOrderRouter(pickup));
+  // F09: test payments are switched on only when SHURJOPAY_SANDBOX_* are set; they always use the sandbox.
+  const sandbox = sandboxCredentials();
+  app.use('/api/v1/pickup-orders', createPickupOrderRouter(pickup, sandbox && createShurjopaySandbox(sandbox)));
   app.use('/api/v1/pharmacy-pickup', createPharmacyPickupRouter(pickup));
 
   app.get('/api/v1/health', async (_req, res) => {
