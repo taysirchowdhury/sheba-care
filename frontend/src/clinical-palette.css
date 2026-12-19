@@ -1,0 +1,181 @@
+/* Shared clinical appearance. The approved homepage hero artwork and gradient
+   intentionally remain in styles.css, unchanged. */
+:root {
+  color: #21313e;
+  background: linear-gradient(125deg,#f8f9fa 0%,#f0f5f8 53%,#f6f2eb 100%);
+  --ink: #21313e;
+  --copy: #526372;
+  --teal: #17665f;
+  --border: #d5dfe5;
+  --surface: #fcfcfd;
+  --brand-button: #205b67;
+  --brand-hover: #164954;
+  --blue-soft: #e1ecf5;
+  --blue-ink: #28577d;
+  --aqua-soft: #e0eeea;
+  --aqua-ink: #246158;
+  --warm-soft: #f5e9d8;
+  --warm-ink: #805522;
+  --raised-surface: #edf3f7;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e8eef4;
+  background: linear-gradient(130deg,#111922 0%,#17232e 58%,#1e252b 100%);
+  --ink: #e8eef4;
+  --copy: #b0bdca;
+  --teal: #94d1ca;
+  --border: #394a59;
+  --surface: #202c38;
+  --dark-field: #17232f;
+  --dark-raised: #2a3b4b;
+  --dark-success: #b4e1c4;
+  --dark-warning: #f2cd91;
+  --dark-danger: #f5b6ab;
+  --brand-button: #93c7db;
+  --brand-hover: #b9dcea;
+  --blue-soft: #294154;
+  --blue-ink: #b7d8f1;
+  --aqua-soft: #284740;
+  --aqua-ink: #b5ded4;
+  --warm-soft: #493e32;
+  --warm-ink: #f0d1a1;
+  --raised-surface: #293b49;
+}
+
+/* Controls retain one primary color, rather than competing accent buttons. */
+.button { background: var(--brand-button); }
+.button:hover { background: var(--brand-hover); }
+.button.secondary { color: var(--teal); background: transparent; }
+.button.secondary:hover { background: var(--raised-surface); }
+.button.danger:not(:disabled) { background: #a43f35; color: white; }
+[data-theme="dark"] .button { background: var(--brand-button); color: #142936; }
+[data-theme="dark"] .button:hover { background: var(--brand-hover); }
+[data-theme="dark"] .button:disabled { background: #3e4d5a; color: #b0bdca; }
+[data-theme="dark"] .button.secondary { background: transparent; color: var(--teal); }
+[data-theme="dark"] .button.secondary:hover { background: var(--raised-surface); }
+[data-theme="dark"] .button.danger:not(:disabled) { background: #9b392f; color: #fff; }
+[data-theme="dark"] :is(input:not([type="radio"]):not([type="checkbox"]),select,textarea) { border-color: #4b6072; }
+[data-theme="dark"] :is(input,textarea)::placeholder { color: #a4b5c5; }
+:where(a,button,input,select,textarea):focus-visible { outline-color: #32729a; }
+[data-theme="dark"] :where(a,button,input,select,textarea):focus-visible { outline-color: #a9d5ec; }
+.care-hero a:focus-visible { outline-color: var(--sage); }
+
+/* Service colors: clinical blue, mineral teal and warm sand. */
+:is(.care-discovery-doctor,.care-provider-grid a:first-child,.care-directory[data-care-role="doctor"] .directory-card) .care-service-icon {
+  background: var(--blue-soft); color: var(--blue-ink);
+}
+:is(.care-discovery-pharmacy,.care-provider-grid a:nth-child(2),.care-directory[data-care-role="pharmacy"] .directory-card) .care-service-icon {
+  background: var(--aqua-soft); color: var(--aqua-ink);
+}
+.care-discovery-medicine .care-service-icon { background: var(--warm-soft); color: var(--warm-ink); }
+.care-discovery-doctor { background: linear-gradient(150deg,var(--surface) 58%,var(--blue-soft)); border-top: 3px solid #83a8c5; }
+.care-discovery-pharmacy { background: linear-gradient(150deg,var(--surface) 58%,var(--aqua-soft)); border-top: 3px solid #78aa9d; }
+.care-discovery-medicine { background: linear-gradient(150deg,var(--surface) 58%,var(--warm-soft)); border-top: 3px solid #c29d68; }
+.care-discovery-doctor .care-card-action { color: var(--blue-ink); }
+.care-discovery-pharmacy .care-card-action { color: var(--aqua-ink); }
+.care-discovery-medicine .care-card-action { color: var(--warm-ink); }
+.care-journey { background: linear-gradient(120deg,#e5eff6,#f4f5f5 62%,#f3eade); }
+[data-theme="dark"] .care-journey { background: linear-gradient(120deg,#253d50,#263440 62%,#38332d); }
+.care-journey-icon { background: #284b66; color: #e4edf6; }
+.care-journey-steps li:nth-child(1) .care-step-icon { color: var(--blue-ink); background: var(--blue-soft); }
+.care-journey-steps li:nth-child(2) .care-step-icon { color: var(--aqua-ink); background: var(--aqua-soft); }
+.care-journey-steps li:nth-child(3) .care-step-icon { color: var(--warm-ink); background: var(--warm-soft); }
+.care-provider-grid a:first-child { border-left: 3px solid #83a8c5; }
+.care-provider-grid a:nth-child(2) { border-left: 3px solid #78aa9d; }
+.offer-page-intro { background: linear-gradient(115deg,#233c55,#285d68); }
+.directory-intro { background: linear-gradient(115deg,#223d58,#346481); }
+.care-directory[data-care-role="pharmacy"] .directory-intro { background: linear-gradient(115deg,#1f454e,#326958); }
+.offer-page-intro .eyebrow { color: #d0e7ef; }
+.offer-page-intro p { color: #dce6ef; }
+.directory-hero-icon { color: #e2eef6; background: #e2eef614; border-color: #e2eef643; }
+.patient-profile-card .care-service-icon { background: var(--blue-soft); color: var(--blue-ink); }
+
+/* Workspace surfaces are slate rather than a second forest-green sheet.
+   Inventory/approval states keep their existing semantic red/amber/green. */
+.workspace-sidebar { background: linear-gradient(155deg,#152d42,#254b56); }
+.admin-sidebar { background: linear-gradient(155deg,#20344d,#354d65); }
+.workspace-sidebar .workspace-identity { border-color: #567081; }
+.workspace-identity > span { background: #36566d; color: #e0ecfa; }
+.workspace-sidebar nav a { color: #d0e1eb; }
+.workspace-sidebar nav a[aria-current="page"], .workspace-sidebar nav a:hover { background: #3b6174; border-inline-start-color: #b5d7e9; color: white; }
+.workspace-user .secondary, [data-theme="dark"] .workspace-user .secondary { color: #e6eef5; border-color: #748b9c; }
+.workspace-user .secondary:hover, [data-theme="dark"] .workspace-user .secondary:hover { background: #3b6174; }
+.workspace-caption, .workspace-identity small, .workspace-user p { color: #d0e1eb; }
+.workspace-content { background: linear-gradient(135deg,#f4f7fa,#eaf0f4); }
+[data-theme="dark"] .workspace-content { background: linear-gradient(135deg,#141e29,#1c2a38); }
+.stock-table thead th { background: #eaf0f5; }
+.stock-table tbody tr:hover { background: #eff5f8; }
+.offer-filters { background: linear-gradient(145deg,#22394f,#30566a); }
+.offer-browser-workspace .offer-filters { background: var(--raised-surface); }
+.offer-browser-workspace .offer-filter-title button { color: var(--teal); }
+.admin-metric-all { color: white; background: #355873; border-color: #355873; }
+[data-theme="dark"] .admin-metric-all { background: #294b65; border-color: #4a6e89; }
+.inventory-metrics > div:first-child { border-top: 3px solid #7c9ebf; }
+.inventory-metrics > div:nth-child(2) { border-top: 3px solid #69a49a; }
+.inventory-metrics > div:nth-child(3) { border-top: 3px solid #c7a060; }
+.inventory-metrics > div:nth-child(4) { border-top: 3px solid #c37f73; }
+.inventory-metrics > div:first-child dd { color: var(--blue-ink); }
+.inventory-metrics > div:nth-child(2) dd { color: var(--aqua-ink); }
+.admin-provider-mark { background: var(--blue-soft); color: var(--blue-ink); }
+[data-theme="dark"] .admin-provider-mark { background: var(--blue-soft); color: var(--blue-ink); }
+.admin-application-actions .review-form, .drawer-result { background: var(--raised-surface); }
+.theme-trigger:hover, .theme-options button:hover, .theme-options button[aria-pressed="true"] { background: var(--raised-surface); }
+[data-theme="dark"] .assistant-dialog { background: #1b2937; }
+.assistant-header, [data-theme="dark"] .assistant-header { background: linear-gradient(120deg,#233b54,#285664); }
+.assistant-user { background: #30596e; }
+.assistant-dock { color: var(--ink); }
+[data-theme="dark"] .assistant-composer textarea { border-color: #4b6072; }
+
+/* Authentication ambience is positioned outside the card, never over controls.
+   No extra layout height, pointer events, network assets or JavaScript timers. */
+.site:has(.auth-page) { background: radial-gradient(ellipse at 7% 30%,#d9e8f4 0%,transparent 35%),radial-gradient(ellipse at 94% 77%,#eedac5 0%,transparent 33%); }
+[data-theme="dark"] .site:has(.auth-page) { background: radial-gradient(ellipse at 7% 30%,#22394b 0%,transparent 37%),radial-gradient(ellipse at 94% 77%,#3a322b 0%,transparent 34%); }
+.auth-page { isolation: isolate; position: relative; }
+.auth-ambient { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+.auth-ambient-trace { position: absolute; inset: 0; width: 100%; height: 100%; color: #709bb5; opacity: .23; }
+[data-theme="dark"] .auth-ambient-trace { color: #91c5db; opacity: .18; }
+.auth-float {
+  position: absolute; width: clamp(48px,5.2vw,76px); aspect-ratio: 1;
+  display: grid; place-items: center; border: 1px solid currentColor; border-radius: 19px;
+  color: var(--blue-ink); background: var(--blue-soft); opacity: .64;
+  box-shadow: 0 10px 28px #20344d0b;
+  animation: clinical-float 9s ease-in-out infinite;
+  --float-y: -12px; --float-turn: -4deg;
+}
+.auth-float svg { width: 45%; height: 45%; }
+.auth-float-doctor { top: 25%; left: 5.5%; animation-delay: -1s; }
+.auth-float-pill { top: 64%; left: 4.3%; color: var(--warm-ink); background: var(--warm-soft); animation-delay: -3.5s; --float-turn: 5deg; }
+.auth-float-heart { top: 12%; right: 8%; color: var(--aqua-ink); background: var(--aqua-soft); animation-delay: -4s; --float-y: -9px; }
+.auth-float-shield { top: 52%; right: 4.8%; animation-delay: -6s; --float-turn: 6deg; }
+.auth-float-pharmacy { bottom: 3%; right: 5.5%; color: var(--warm-ink); background: var(--warm-soft); animation-delay: -2s; --float-y: -8px; }
+.auth-float-cross { bottom: 3%; left: 5.5%; color: var(--aqua-ink); background: var(--aqua-soft); animation-delay: -7s; --float-turn: 4deg; }
+@keyframes clinical-float {
+  0%,100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(var(--float-y)) rotate(var(--float-turn)); }
+}
+.auth-visual { background: radial-gradient(ellipse at 78% 80%,#6c95a54d,transparent 65%),linear-gradient(145deg,#163243,#285768); }
+.auth-page[data-auth-role="doctor"] .auth-visual { background: radial-gradient(ellipse at 78% 80%,#6797ba55,transparent 65%),linear-gradient(145deg,#1c3553,#305f81); }
+.auth-page[data-auth-role="pharmacy"] .auth-visual { background: radial-gradient(ellipse at 78% 80%,#729c8755,transparent 65%),linear-gradient(145deg,#1c3b45,#2b625a); }
+.auth-page[data-auth-role="admin"] .auth-visual { background: radial-gradient(ellipse at 78% 80%,#8da9c255,transparent 65%),linear-gradient(145deg,#24334c,#405a76); }
+.auth-visual-copy p, .auth-visual-copy em { color: #d8e6ed; }
+.auth-panel { border: 1px solid var(--border); border-top: 1px solid var(--border); background: var(--surface); box-shadow: 0 17px 45px #223b5420; }
+.auth-form input { border-color: #bfcdd8; }
+.auth-form input:autofill { color: var(--ink); }
+.auth-form input:-webkit-autofill { -webkit-text-fill-color: var(--ink); box-shadow: 0 0 0 1000px var(--surface) inset; }
+@media (max-width: 1120px) {
+  .auth-float { opacity: .33; }
+  .auth-float-cross, .auth-float-pharmacy { display: none; }
+  .auth-float-doctor, .auth-float-heart { top: 8%; }
+}
+@media (max-width: 760px) {
+  .auth-float { width: 48px; opacity: .42; }
+  .auth-float-cross, .auth-float-pharmacy { display: none; }
+  .auth-float-doctor { top: 12%; left: 1%; }
+  .auth-float-heart { top: 11%; right: 1%; }
+  .auth-float-pill { top: 74%; left: 1%; }
+  .auth-float-shield { top: 71%; right: 1%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-float { animation: none; transform: none; }
+}
