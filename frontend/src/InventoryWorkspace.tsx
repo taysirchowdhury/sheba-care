@@ -1,8 +1,9 @@
 import { ThemeSwitch } from './ThemeSwitch';
 import { useState } from 'react';
-import { useResource, portalHome, type Account } from './client';
+import { useResource, useStockRefresh, portalHome, type Account } from './client';
 import { InventoryDrawer } from './InventoryDrawer';
 import { PickupSettingsPanel } from './PickupSettings';
+import { BatchWorkspace } from './BatchWorkspace';
 import { InventoryHistory } from './InventoryHistory';
 import { OfferResults } from './MedicineOffers';
 import { SignOut } from './PatientAccount';
@@ -19,7 +20,7 @@ const count = new Intl.NumberFormat('en-BD');
 function StockMetrics({ offers }: { offers: Offer[] }) {
   const metrics = [
     ['Total medicines', offers.length, 'Across all inventory listings'],
-    ['Available units', offers.reduce((total, offer) => total + available(offer), 0), 'Excludes reserved stock'],
+    ['Available units', offers.reduce((total, offer) => total + available(offer), 0), 'Excludes reserved and ineligible tracked stock'],
     ['Low stock', offers.filter(offer => stockState(offer) === 'low').length, 'At or below reorder level'],
     ['Out of stock', offers.filter(offer => stockState(offer) === 'out').length, 'Listed, with no units available'],
   ] as const;
@@ -108,7 +109,7 @@ function StockTable({ data, manage }: { data: PharmacyInventory; manage: (row: R
           const { offer, product } = row;
           const stock = stockState(offer);
           return <tr key={offer.productId}>
-            <th scope="row"><strong>{productName(product)}</strong><small>{product.generic} · {product.form} · {product.packageLabel}</small></th>
+            <th scope="row"><strong>{productName(product)}</strong><small>{product.generic} · {product.form} · {product.packageLabel}</small><small>{offer.batchManaged ? 'Batch tracked' : 'Legacy / untracked'}</small></th>
             <td>{inventoryPrice(offer.pricePoisha)}{offer.pricePoisha !== null && <small>per {product.sellingUnit}</small>}</td>
             <td>{count.format(offer.onHand)}</td><td>{count.format(offer.reserved)}</td>
             <td><strong className="available-count">{count.format(available(offer))}</strong></td>
@@ -123,12 +124,13 @@ function StockTable({ data, manage }: { data: PharmacyInventory; manage: (row: R
   </section>;
 }
 
-export function InventoryWorkspace({ account, view }: { account: Account; view: 'inventory' | 'history' | 'offers' | 'pickup' }) {
+export function InventoryWorkspace({ account, view }: { account: Account; view: 'inventory' | 'history' | 'offers' | 'pickup' | 'batches' }) {
   const history = view === 'history';
   const { data, error, loading, refresh } = useResource<PharmacyInventory>('/pharmacy-inventory');
+  useStockRefresh(refresh);
   const [drawer, setDrawer] = useState<'add' | Row | null>(null);
   const [notice, setNotice] = useState('');
-  const title = view === 'pickup' ? 'Pickup settings' : history ? 'Movement history' : view === 'offers' ? 'Medicine offers' : 'Inventory';
+  const title = view === 'batches' ? 'Batches & expiry' : view === 'pickup' ? 'Pickup settings' : history ? 'Movement history' : view === 'offers' ? 'Medicine offers' : 'Inventory';
   const identity = account.provider;
   const existingOffers = new Map(data?.offers.map(offer => [offer.productId, offer]));
   const choices = data?.products.flatMap(product => {
@@ -156,6 +158,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
       </div>
       <nav aria-label="Pharmacy navigation">
         <a href={inventoryPath} aria-current={view === 'inventory' ? 'page' : undefined}>Inventory</a>
+        <a href="/home/pharmacy/batches" aria-current={view === 'batches' ? 'page' : undefined}>Batches &amp; expiry</a>
         <a href={historyPath} aria-current={history ? 'page' : undefined}>Movement history</a>
         <a href={offersPath} aria-current={view === 'offers' ? 'page' : undefined}>Medicine offers</a>
         <a href="/home/pharmacy/pickup" aria-current={view === 'pickup' ? 'page' : undefined}>Pickup &amp; orders</a>
@@ -167,7 +170,7 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
       <main id="main-content" className="inventory-main">
         <div className="page-heading">
           <div><p className="eyebrow">Stock &amp; availability</p><h1>{title}</h1>
-            <p>{view === 'pickup' ? 'Manage pickup availability and incoming orders.' : history ? 'Stock movements and price changes.' : view === 'offers'
+            <p>{view === 'batches' ? 'Reconcile stock, manage expiry and inspect batch movements.' : view === 'pickup' ? 'Manage pickup availability and incoming orders.' : history ? 'Stock movements and price changes.' : view === 'offers'
               ? identity?.organization : 'Medicine listings, stock and pricing.'}</p></div>
           {view === 'inventory' && data && !error && <button className="button"
             onClick={() => { setNotice(''); setDrawer('add'); }}>＋ Add medicine</button>}
@@ -176,8 +179,8 @@ export function InventoryWorkspace({ account, view }: { account: Account; view: 
         {error && <p className="message" role="alert">{error} <button className="text-link ml-2" onClick={refresh}>Try again</button></p>}
         {loading && !data && <p role="status">Loading inventory…</p>}
         {view === 'pickup' ? <PickupSettingsPanel /> : !error && data && <>
-          <StockMetrics offers={activeOffers} />
-          {history ? <InventoryHistory products={data.products} /> : view === 'offers' ? <OfferResults offers={offered} />
+          {view !== 'batches' && <StockMetrics offers={activeOffers} />}
+          {view === 'batches' ? <BatchWorkspace data={{ ...data, offers: activeOffers }} refreshInventory={refresh} /> : history ? <InventoryHistory products={data.products} /> : view === 'offers' ? <OfferResults offers={offered} />
             : <StockTable data={{ products: data.products, offers: activeOffers }}
               manage={row => { setNotice(''); setDrawer(row); }} />}
         </>}

@@ -1,3 +1,4 @@
+import { batchDate } from './batch-rules.ts';
 import { createServer } from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
@@ -71,7 +72,7 @@ async function start() {
   let liveUpdatesAvailable = true;
   sockets.on('connection', socket => socket.emit('medicine-offers:live', liveUpdatesAvailable));
   const offerCollections = [
-    models.Offer.collection.name, models.Product.collection.name, models.Pharmacy.collection.name, pickup.Settings.collection.name,
+    models.Offer.collection.name, models.Batch.collection.name, models.Product.collection.name, models.Pharmacy.collection.name, pickup.Settings.collection.name,
   ];
   const consultationCollections = [
     consultation.Schedules.collection.name, consultation.Commitments.collection.name, accounts.accounts.collection.name,
@@ -90,9 +91,14 @@ async function start() {
     sockets.emit('doctor-availability:changed');
     sockets.emit('medicine-offers:live', false);
   });
+  // Expiry changes eligibility without a database write. Notify open clients at the Dhaka date boundary.
+  let stockDay = batchDate();
+  const expiryClock = setInterval(() => { const day = batchDate(); if (day !== stockDay) { stockDay = day; sockets.emit('medicine-offers:changed'); } }, 15_000);
+  expiryClock.unref();
   http.listen(port, '127.0.0.1', () => console.log(`Sheba-Care API on http://127.0.0.1:${port}`));
 
   const shutdown = async () => {
+    clearInterval(expiryClock);
     await stream.close();
     await sockets.close();
     await db.close();

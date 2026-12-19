@@ -1,3 +1,4 @@
+import { io } from 'socket.io-client';
 import { useCallback, useEffect, useState } from 'react';
 
 export type Role = 'patient' | 'doctor' | 'pharmacy' | 'admin';
@@ -78,4 +79,19 @@ export function useResource<T>(path: string, anonymous = false) {
 export function patientBookingReturn() {
   const value = new URLSearchParams(window.location.search).get('returnTo');
   return value && /^\/doctors\/[a-f0-9]{24}\/availability(?:\?date=\d{4}-\d{2}-\d{2})?$/i.test(value) ? value : undefined;
+}
+
+/** Live inventory invalidation plus bounded refresh if change streams or sockets fail. */
+export function useStockRefresh(refresh: () => void) {
+  useEffect(() => {
+    const socket = io();
+    let timer: number | undefined;
+    const invalidate = () => { window.clearTimeout(timer); timer = window.setTimeout(refresh, 200); };
+    const visible = () => { if (document.visibilityState === 'visible') invalidate(); };
+    socket.on('connect', invalidate);
+    socket.on('medicine-offers:changed', invalidate);
+    const fallback = window.setInterval(visible, 30_000);
+    document.addEventListener('visibilitychange', visible);
+    return () => { socket.disconnect(); window.clearTimeout(timer); window.clearInterval(fallback); document.removeEventListener('visibilitychange', visible); };
+  }, [refresh]);
 }

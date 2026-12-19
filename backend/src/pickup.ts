@@ -2,7 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { Schema, type Connection, type ClientSession } from 'mongoose';
 import { handleServiceError, writeProtectedRouter, type AccountStore } from './auth.ts';
-import type { InventoryModels } from './models.ts';
+import type { InventoryModels, Offer } from './models.ts';
+import { allocateTrackedStock, batchAvailabilityStages, offerBalance } from './batches.ts';
+import { batchDate, type BatchAllocation } from './batch-rules.ts';
+import { InventoryError } from './stock.ts';
 import { escapeRegex } from './catalog-rules.ts';
 import {
   addToCart, checkoutInput, choosePickup, closureInput, isParticipating, isValidSlot, maxCartItems, openStatus,
@@ -28,6 +31,7 @@ interface Cart { version?: string | null; accountId: string; pharmacyId: string 
 interface OrderLine {
   productId: string; brand: string; generic: string; strength: string; form: string; packageLabel: string; sellingUnit: string;
   quantity: number; unitPricePoisha: number; lineTotalPoisha: number;
+  batchAllocations?: BatchAllocation[]; legacyUnbatchedUnits?: number;
 }
 interface PickupOrder {
   reference: string;
@@ -85,6 +89,7 @@ const orderSchema = new Schema<PickupOrder>({
   items: [{
     _id: false, productId: String, brand: String, generic: String, strength: String, form: String, packageLabel: String,
     sellingUnit: String, quantity: Number, unitPricePoisha: Number, lineTotalPoisha: Number,
+    batchAllocations: { type: [{ _id: false, batchId: String, units: Number }], default: undefined }, legacyUnbatchedUnits: Number,
   }],
   totalPoisha: { type: Number, required: true },
   pickupAt: { type: Date, required: true },
@@ -112,6 +117,7 @@ const pickupErrorHandler: ErrorRequestHandler = (error, req, res, next) => {
     res.status(error.status).json({ message: error.message, ...error.details });
     return;
   }
+  if (error instanceof InventoryError) { res.status(error.code === 'invalid' ? 422 : 409).json({ message: error.message }); return; }
   handleServiceError(error, req, res, next);
 };
 
@@ -142,11 +148,11 @@ export async function createPickupStore(db: Connection, models: InventoryModels,
    * Current sellable offers for products at one pharmacy. Uses F01's inventory records directly, so there is no
    * separate stock balance: listed, priced, not removed, active product, and units not already reserved.
    */
-  async function liveOffers(pharmacyId: string, productIds?: string[], session?: ClientSession) {
-    const offers = await models.Offer.find({
+  async function liveOffers(pharmacyId: string, productIds?: string[], session?: ClientSession, day = batchDate()) {
+    const offers = await models.Offer.aggregate<Offer & { _id: import('mongoose').Types.ObjectId; available: number }>([{ $match: {
       pharmacyId, listed: true, removed: { $ne: true }, pricePoisha: { $gt: 0 },
       ...(productIds && { productId: { $in: productIds } }),
-    }).select('productId pricePoisha onHand reserved updatedAt revision listed removed reorderLevel').session(session ?? null).lean();
+    } }, ...batchAvailabilityStages(models, day)]).session(session ?? null);
     const products = await models.Product.find({
       _id: { $in: offers.map(offer => offer.productId) }, active: true, ownerPharmacyId: { $in: [null, pharmacyId] },
     }).select(productFields).session(session ?? null).lean();
@@ -156,7 +162,7 @@ export async function createPickupStore(db: Connection, models: InventoryModels,
       const product = byId.get(offer.productId);
       if (product) {
         result.set(offer.productId, {
-          pricePoisha: offer.pricePoisha!, available: Math.max(0, offer.onHand - offer.reserved), product, updatedAt: offer.updatedAt, balance: offer,
+          pricePoisha: offer.pricePoisha!, available: offer.available, product, updatedAt: offer.updatedAt, balance: offer,
         });
       }
     }
@@ -385,7 +391,8 @@ export function createCartRouter(pickup: PickupStore) {
     const cart = await loadCart(accountId);
     const now = new Date();
     const found = cart.pharmacyId ? await participatingPharmacy(cart.pharmacyId) : null;
-    const live = found ? await liveOffers(cart.pharmacyId!, cart.items.map(item => item.productId)) : new Map();
+    const day = cart.pickupAt && cart.pickupAt > now ? batchDate(cart.pickupAt) : batchDate(now);
+    const live = found ? await liveOffers(cart.pharmacyId!, cart.items.map(item => item.productId), undefined, day) : new Map();
     const { lines, totalPoisha } = reviewCart(cart.items, live);
     const pickupValid = Boolean(found && cart.pickupAt && isValidSlot(found.settings, cart.pickupAt, now));
     return {
@@ -510,7 +517,8 @@ export function createCartRouter(pickup: PickupStore) {
           if (!pharmacy || !settings || !isParticipating(settings.week)) throw new PickupError(422, 'This pharmacy is not taking pickup orders now.', { code: 'pharmacy-unavailable' });
           const now = new Date();
           if (!cart.pickupAt || !isValidSlot(settings, cart.pickupAt, now)) throw new PickupError(422, 'Choose an available pickup time.', { code: 'pickup-time' });
-          const live = await liveOffers(pharmacyId, cart.items.map(item => item.productId), session);
+          const pickupDay = batchDate(cart.pickupAt);
+          const live = await liveOffers(pharmacyId, cart.items.map(item => item.productId), session, pickupDay);
           const { lines, totalPoisha } = reviewCart(cart.items, live);
           const problems = lines.filter(line => line.status !== 'ok');
           if (problems.length) throw new PickupError(422, 'Some medicines are unavailable or short of stock. Update your cart.', { code: 'stock', problems });
@@ -528,9 +536,8 @@ export function createCartRouter(pickup: PickupStore) {
             if (!(await models.Product.updateOne({ _id: line.productId, active: true, ownerPharmacyId: { $in: [null, pharmacyId] } },
               { $inc: { inventoryUseRevision: 1 } }, { session })).matchedCount) throw versionConflict();
             const stored = offer.balance;
-            const before = { onHand: stored.onHand, reserved: stored.reserved, pricePoisha: stored.pricePoisha ?? null, revision: stored.revision,
-              listed: stored.listed, ...(stored.removed === undefined ? {} : { removed: stored.removed }),
-              ...(stored.reorderLevel === undefined ? {} : { reorderLevel: stored.reorderLevel }) };
+            const before = offerBalance(stored);
+            const { allocations, changes: batchChanges } = await allocateTrackedStock(models, stored, line.quantity, 'reserve', pickupDay, now, session);
             const after = { ...before, reserved: before.reserved + line.quantity, revision: before.revision + 1 };
             const write = await models.Offer.updateOne({ _id: stored._id, revision: before.revision, listed: true, removed: { $ne: true }, pricePoisha: line.unitPricePoisha,
               $expr: { $gte: [{ $subtract: ['$onHand', '$reserved'] }, line.quantity] } },
@@ -538,9 +545,10 @@ export function createCartRouter(pickup: PickupStore) {
             if (!write.matchedCount) throw new PickupError(409, 'Stock or price changed. Reload your cart.', { code: 'stock-changed' });
             const action = { type: 'pickup-reservation' as const, units: line.quantity, reference };
             await models.Movement.create([{ commandId: randomUUID(), pharmacyId, productId: line.productId, actorId: accountId,
-              fingerprint: createHash('sha256').update(JSON.stringify(action)).digest('hex'), action, before, after, occurredAt: now }], { session });
+              fingerprint: createHash('sha256').update(JSON.stringify(action)).digest('hex'), action, before, after, occurredAt: now, ...(batchChanges.length && { batchChanges }) }], { session });
             items.push({ productId: line.productId, brand, generic, strength, form, packageLabel, sellingUnit,
-              quantity: line.quantity, unitPricePoisha: line.unitPricePoisha!, lineTotalPoisha: line.lineTotalPoisha });
+              quantity: line.quantity, unitPricePoisha: line.unitPricePoisha!, lineTotalPoisha: line.lineTotalPoisha,
+              batchAllocations: allocations, legacyUnbatchedUnits: stored.batchManaged ? 0 : line.quantity });
           }
           const order: PickupOrder = { reference, checkoutId, checkoutFingerprint: fingerprint, accountId, patientName: name,
             pharmacyId, pharmacyName: pharmacy.name, pharmacyAddress: settings.address, items, totalPoisha, pickupAt: cart.pickupAt,
@@ -549,12 +557,12 @@ export function createCartRouter(pickup: PickupStore) {
           if (!(await Carts.deleteOne({ accountId, version: cartVersion }, { session })).deletedCount) throw versionConflict();
           return { order, replayed: false };
         });
-        res.status(outcome.replayed ? 200 : 201).json(outcome);
+        res.status(outcome.replayed ? 200 : 201).json({ ...outcome, order: patientOrder(outcome.order) });
         return;
       } catch (error) {
         if ((error as { code?: number }).code !== 11000) throw error;
         const previous = await Orders.findOne({ accountId, checkoutId }).lean();
-        if (previous) { res.json(replay(previous)); return; }
+        if (previous) { const result = replay(previous); res.json({ ...result, order: patientOrder(result.order) }); return; }
       }
     }
     throw new PickupError(503, 'We could not create your order. Try again.');
@@ -565,20 +573,25 @@ export function createCartRouter(pickup: PickupStore) {
 }
 
 /** Patients: their own pickup orders. */
+function patientOrder(order: PickupOrder) {
+  const { items, ...rest } = order;
+  return { ...rest, items: items.map(({ batchAllocations: _batches, legacyUnbatchedUnits: _legacy, ...line }) => line) };
+}
+
 export function createPickupOrderRouter({ Orders, store }: PickupStore) {
   const router = writeProtectedRouter();
   router.use(patientOnly(store));
 
   router.get('/', async (_req, res) => {
     const orders = await Orders.find({ accountId: res.locals.patient.accountId })
-      .select('-checkoutId -checkoutFingerprint -accountId').sort({ createdAt: -1 }).limit(50).lean();
+      .select('-checkoutId -checkoutFingerprint -accountId -items.batchAllocations -items.legacyUnbatchedUnits').sort({ createdAt: -1 }).limit(50).lean();
     res.json({ orders });
   });
 
   router.get('/:reference', async (req, res) => {
     const reference = String(req.params.reference).toUpperCase();
     const order = /^SC-[A-Z0-9]{8}$/.test(reference) &&
-      await Orders.findOne({ reference, accountId: res.locals.patient.accountId }).select('-checkoutId -checkoutFingerprint -accountId').lean();
+      await Orders.findOne({ reference, accountId: res.locals.patient.accountId }).select('-checkoutId -checkoutFingerprint -accountId -items.batchAllocations -items.legacyUnbatchedUnits').lean();
     if (!order) throw new PickupError(404, 'Order not found.');
     res.json({ order });
   });

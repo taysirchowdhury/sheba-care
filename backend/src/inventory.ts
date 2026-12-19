@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Connection, PipelineStage } from 'mongoose';
 import type { InventoryModels } from './models.ts';
+import { allocateTrackedStock, batchAvailabilityStages, clearTrackedStock, offerBalance } from './batches.ts';
+import { batchDate, type BatchChange } from './batch-rules.ts';
 import { applyStockCommand, inventoryCommand, InventoryError, type NewMedicine } from './stock.ts';
 
 export function pharmacyProductId(pharmacyId: string, medicine: NewMedicine) {
@@ -54,14 +56,17 @@ export async function changeInventory(db: Connection, models: InventoryModels, i
           ? 'This medicine was removed. Choose it from Existing medicine to add it again.'
           : 'This medicine is already in your inventory. Use Manage to update it.');
       }
-      const before = offer ? {
-        onHand: offer.onHand, reserved: offer.reserved, listed: offer.listed,
-        pricePoisha: offer.pricePoisha ?? null, revision: offer.revision,
-        ...(offer.removed === undefined ? {} : { removed: offer.removed }),
-        ...(offer.reorderLevel === undefined ? {} : { reorderLevel: offer.reorderLevel }),
-      } : null;
+      const before = offer ? offerBalance(offer) : null;
+      if (offer?.batchManaged && (action.type === 'receipt' || action.type === 'adjust')) {
+        throw new InventoryError('invalid', 'Use Batches & expiry for receipts and corrections on tracked medicines.');
+      }
       const balance = applyStockCommand(before, command);
       const occurredAt = new Date();
+      let batchChanges: BatchChange[] = [];
+      if (offer?.batchManaged) {
+        if (action.type === 'walk-in-sale') batchChanges = (await allocateTrackedStock(models, offer, action.units, 'sale', batchDate(occurredAt), occurredAt, session)).changes;
+        if (action.type === 'clear' || action.type === 'remove') batchChanges = await clearTrackedStock(models, offer, occurredAt, session);
+      }
       if (before) {
         const written = await models.Offer.updateOne(
           { ...offerKey, revision: before.revision },
@@ -76,7 +81,7 @@ export async function changeInventory(db: Connection, models: InventoryModels, i
         await models.Offer.create([{ ...offerKey, ...balance, updatedAt: occurredAt }], { session });
       }
       await models.Movement.create([{
-        ...movementKey, productId, actorId, fingerprint, action, before, after: balance, occurredAt,
+        ...movementKey, productId, actorId, fingerprint, action, before, after: balance, occurredAt, ...(batchChanges.length && { batchChanges }),
       }], { session });
       return { balance, replayed: false };
     });
@@ -101,7 +106,7 @@ type PublicOffer = {
     available: number;
   };
 
-function publicOfferPipeline(models: InventoryModels, patterns: string[]): PipelineStage[] {
+function publicOfferPipeline(models: InventoryModels, patterns: string[], day = batchDate()): PipelineStage[] {
   return [
     { $match: { listed: true, removed: { $ne: true }, pricePoisha: { $gt: 0 } } },
     { $sort: { productId: 1, pharmacyId: 1 } },
@@ -120,6 +125,7 @@ function publicOfferPipeline(models: InventoryModels, patterns: string[]): Pipel
         regex, options: 'i',
       },
     })) } } }] : []),
+    ...batchAvailabilityStages(models, day),
   ];
 }
 
@@ -127,13 +133,13 @@ const publicOfferProjection = {
   _id: { $toString: '$_id' }, pharmacyName: '$pharmacy.name',
   brand: '$product.brand', generic: '$product.generic', strength: '$product.strength',
   form: '$product.form', packageLabel: '$product.packageLabel', sellingUnit: '$product.sellingUnit',
-  pricePoisha: 1, available: { $max: [0, { $subtract: ['$onHand', '$reserved'] }] },
+  pricePoisha: 1, available: 1,
 };
 
-export async function listPublicOffers(models: InventoryModels, search?: { patterns: string[]; limit: number; inStockOnly?: boolean }) {
+export async function listPublicOffers(models: InventoryModels, search?: { patterns: string[]; limit: number; inStockOnly?: boolean }, now = new Date()) {
   return models.Offer.aggregate<PublicOffer>([
-    ...publicOfferPipeline(models, search?.patterns ?? []),
-    ...(search?.inStockOnly ? [{ $match: { $expr: { $gt: [{ $subtract: ['$onHand', '$reserved'] }, 0] } } }] : []),
+    ...publicOfferPipeline(models, search?.patterns ?? [], batchDate(now)),
+    ...(search?.inStockOnly ? [{ $match: { available: { $gt: 0 } } }] : []),
     { $limit: search?.limit ?? 100 },
     { $project: publicOfferProjection },
   ]);

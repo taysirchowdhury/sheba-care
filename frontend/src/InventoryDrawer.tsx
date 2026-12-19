@@ -23,7 +23,7 @@ export function InventoryDrawer({ offer, product, choices, close, saved }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const retry = useRef<{ signature: string; commandId: string } | null>(null);
-  const [operation, setOperation] = useState<Operation>('receipt');
+  const [operation, setOperation] = useState<Operation>(offer?.batchManaged ? 'walk-in-sale' : 'receipt');
   const [medicineSource, setMedicineSource] = useState(choices.length ? 'existing' : 'new');
   const [selected, setSelected] = useState('');
   const [amount, setAmount] = useState('');
@@ -102,9 +102,10 @@ export function InventoryDrawer({ offer, product, choices, close, saved }: {
           setOperation(event.target.value as Operation);
           setAmount('');
           setError('');
-        }}>{Object.entries(operations).map(([value, label]) => <option key={value} value={value}>
+        }}>{Object.entries(operations).filter(([value]) => !offer.batchManaged || !['receipt', 'adjust'].includes(value)).map(([value, label]) => <option key={value} value={value}>
           {value === 'listing' ? listingLabel : label}
         </option>)}</select></div>
+        {offer.batchManaged && <p className="drawer-result">Receipts and count corrections: <a href={`/home/pharmacy/batches?product=${encodeURIComponent(offer.productId)}`}>Batches &amp; expiry</a>. Walk-in sales use earliest eligible expiry first.</p>}
         {stockOperation && <label>{operation === 'adjust' ? 'New on-hand count' : 'Quantity'}
           <input name="quantity" type="number" value={amount} min={operation === 'adjust' ? offer.reserved : 1}
             max={operation === 'walk-in-sale' ? available(offer) : 1_000_000_000}
@@ -117,7 +118,7 @@ export function InventoryDrawer({ offer, product, choices, close, saved }: {
         {operation !== 'listing' && <label key={operation}>Reason{reasonRequired ? '' : ' (optional)'}
           <input name="reason" minLength={3} maxLength={240} required={reasonRequired} />
         </label>}
-        {resulting !== undefined && <p className="drawer-result">Resulting on hand: {resulting} · Available: {resulting - offer.reserved}</p>}
+        {resulting !== undefined && <p className="drawer-result">Resulting on hand: {resulting} · Available: {offer.batchManaged ? available(offer) - Number(amount) : resulting - offer.reserved}</p>}
         {operation === 'price' && <p className="drawer-result">Current unit price: {inventoryPrice(offer.pricePoisha)}</p>}
         {operation === 'listing' && <p className="drawer-result">
           {offer.listed ? 'Unlisting hides this offer from patients and keeps its stock and history.' : 'Publishing makes this offer and its price visible to patients.'}

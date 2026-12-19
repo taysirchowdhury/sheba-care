@@ -112,7 +112,10 @@ export function MedicineOffers() {
     socket.on('medicine-offers:live', setLive);
     socket.on('disconnect', () => setLive(false));
     socket.on('connect_error', () => setLive(false));
-    return () => { socket.disconnect(); };
+    const visible = () => { if (document.visibilityState === 'visible') refresh(); };
+    const fallback = window.setInterval(visible, 30_000);
+    document.addEventListener('visibilitychange', visible);
+    return () => { socket.disconnect(); window.clearInterval(fallback); document.removeEventListener('visibilitychange', visible); };
   }, [refresh]);
 
   return <main id="main-content" className="offers-page">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
+import { useStockRefresh } from './client';
 import { CareIcon } from './CareHome';
 import { messageFor, request, useResource, type Account } from './client';
 
@@ -19,14 +19,7 @@ interface Filters { forms: string[]; strengths: string[]; packages: string[] }
 interface Favorite extends CatalogProduct { savedAt: string }
 
 /** Refreshes when the server reports a committed catalog or offer change (shared with F01's live stream). */
-function useLiveRefresh(refresh: () => void) {
-  useEffect(() => {
-    const socket = io();
-    socket.on('connect', refresh);
-    socket.on('medicine-offers:changed', refresh);
-    return () => { socket.disconnect(); };
-  }, [refresh]);
-}
+const useLiveRefresh = useStockRefresh;
 
 function useDebounced<T>(value: T, delay = 300) {
   const [current, setCurrent] = useState(value);
