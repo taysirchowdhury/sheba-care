@@ -17,7 +17,7 @@ These are synthetic test accounts in your own development database only.
 2. Set the **area**, **address** and **preparation time** (the minimum minutes between ordering and collection).
 3. For each day, set opening hours and one or more **pickup windows** inside them. Save.
 4. Add a **temporary closure** with a reason. Pickup times during it are hidden from patients.
-5. **Incoming pickup orders** lists new orders. Confirming and handing them over is F10 (Module 3).
+5. Incoming orders are handled on the **Pickup orders** page: see [START-F10](START-F10.md).
 
 A pharmacy appears to patients only when it is verified, active, and has at least one pickup window.
 
@@ -32,7 +32,7 @@ A pharmacy appears to patients only when it is verified, active, and has at leas
    - a price that changed since the cart was shown is listed for you to confirm
 6. On success you get a **pickup reference** (for example `SC-9FFPN39X`) and a pending order with the prices frozen at checkout. **My orders** lists them.
 
-There is no online payment and no delivery address: the order is paid at the pharmacy. Stock is not reserved yet; reservation and fulfillment come with F10.
+There is no online payment and no delivery address: the order is paid at the pharmacy. Checkout reserves the ordered units; F10 hands them over or releases them.
 
 ## API
 
@@ -51,7 +51,7 @@ There is no online payment and no delivery address: the order is paid at the pha
 | `GET /api/v1/pickup-orders`, `GET /api/v1/pickup-orders/:reference` | Patient | Own orders |
 | `GET /api/v1/pharmacy-pickup/settings`, `POST …/settings` | Pharmacy | Pickup settings |
 | `POST /api/v1/pharmacy-pickup/closures`, `POST …/closures/:id/remove` | Pharmacy | Temporary closures |
-| `GET /api/v1/pharmacy-pickup/orders` | Pharmacy | Incoming orders (read-only) |
+| `GET /api/v1/pharmacy-pickup/orders` | Pharmacy | Incoming orders (filters and actions: see [START-F10](START-F10.md)) |
 
 ## For teammates
 
@@ -60,4 +60,4 @@ There is no online payment and no delivery address: the order is paid at the pha
 - F09 (payment) and F10 (fulfillment) extend `pickup_orders`: `status` starts at `pending` and `paymentMethod` at `pay-at-pharmacy`.
 - Code: `backend/src/pickup.ts`, `pickup-rules.ts`, tests in `pickup.test.ts`; `frontend/src/PickupPages.tsx` and `PickupSettings.tsx`.
 
-Checkout requires the current cart version from GET /api/v1/cart. Pending orders reserve units until the fulfillment/cancellation workflow is implemented. Use an isolated development database for demonstrations. Orders created by an older F05 build without reservations must be reviewed separately; they are not silently backfilled.
+Checkout requires the current cart version from GET /api/v1/cart. Orders reserve units until they are collected, rejected, cancelled or marked not collected (F10). Use an isolated development database for demonstrations. Orders created by an older F05 build without reservations must be reviewed separately; they are not silently backfilled.
