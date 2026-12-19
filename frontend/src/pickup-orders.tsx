@@ -12,8 +12,8 @@ export interface StatusChange { status: OrderStatus; at: string; actor?: 'patien
 export interface PickupOrder {
   reference: string; patientName: string; pharmacyName: string; pharmacyAddress: string; items: OrderLine[];
   totalPoisha: number; pickupAt: string; status: OrderStatus; paymentMethod: string; createdAt: string;
-  statusHistory: StatusChange[]; revision: number; paymentStatus: 'unpaid' | 'paid-at-counter';
-  rejectionReason?: string; collectedAt?: string;
+  statusHistory: StatusChange[]; revision: number; paymentStatus: 'unpaid' | 'paid-at-counter' | 'sandbox-test-paid';
+  rejectionReason?: string; collectedAt?: string; sandboxPaidAt?: string;
 }
 
 export const statusLabel: Record<OrderStatus, string> = {
@@ -31,6 +31,14 @@ const tone: Record<OrderStatus, string> = {
 };
 export const activeStatuses: OrderStatus[] = ['pending', 'confirmed', 'preparing', 'ready'];
 export const patientCanCancel = (status: OrderStatus) => status === 'pending' || status === 'confirmed' || status === 'preparing';
+/** Payment wording. A sandbox test payment always says plainly that no real money was received. */
+export const sandboxPaidText = 'Sandbox test payment: no real money received';
+export function paymentText(order: Pick<PickupOrder, 'paymentStatus'>, staff = false) {
+  if (order.paymentStatus === 'sandbox-test-paid') return sandboxPaidText;
+  if (order.paymentStatus === 'paid-at-counter') return staff ? 'Paid at the counter' : 'Paid at the pharmacy';
+  return staff ? 'To be paid at the counter' : 'Pay at the pharmacy';
+}
+export const canTestPay = (order: Pick<PickupOrder, 'status' | 'paymentStatus'>) => activeStatuses.includes(order.status) && order.paymentStatus === 'unpaid';
 export const needsPrescription = (order: Pick<PickupOrder, 'items'>) => order.items.some(item => item.prescriptionRequired);
 
 export function StatusBadge({ status, staff = false }: { status: OrderStatus; staff?: boolean }) {

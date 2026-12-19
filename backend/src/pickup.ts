@@ -2,13 +2,17 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 import { Schema, type Connection, type ClientSession, type Types } from 'mongoose';
 import { z } from 'zod';
-import { handleServiceError, writeProtectedRouter, type AccountStore } from './auth.ts';
+import { rateLimit } from 'express-rate-limit';
+import { appOrigin, handleServiceError, writeProtectedRouter, type AccountStore } from './auth.ts';
 import type { InventoryModels, Offer, PickupMovement } from './models.ts';
 import { allocateTrackedStock, batchAvailabilityStages, offerBalance, settlePickupHold } from './batches.ts';
 import { batchDate, type BatchAllocation, type BatchChange } from './batch-rules.ts';
 import { InventoryError } from './stock.ts';
 import { escapeRegex } from './catalog-rules.ts';
-import { createPaymentStore } from './payments.ts';
+import { createPaymentStore, createSandboxAttemptStore, type SandboxAttemptStatus } from './payments.ts';
+import {
+  bangladeshMobile, isSandboxCheckoutUrl, judgeVerification, SandboxGatewayError, spOrderId as spOrderIdSchema, type SandboxGateway,
+} from './shurjopay-sandbox.ts';
 import {
   activeStatuses, checkTransition, handoverInput, handoverProblem, notCollectedInput, orderListQuery, orderReference, rejectInput,
   releasesStock, stepInput, type HandoverInput, type OrderActor, type OrderStatus, type Transition,
@@ -59,7 +63,9 @@ interface PickupOrder {
   createdAt: Date;
   // F10 fulfillment. Orders created before F10 have no revision (treated as 0) and are unpaid.
   revision?: number;
-  paymentStatus?: 'unpaid' | 'paid-at-counter';
+  paymentStatus?: 'unpaid' | 'paid-at-counter' | 'sandbox-test-paid';
+  paymentEpoch?: number;
+  sandboxPaidAt?: Date; // F09: a verified shurjoPay Sandbox test payment; no real money
   rejectionReason?: string;
   collectedAt?: Date;
 }
@@ -114,6 +120,8 @@ const orderSchema = new Schema<PickupOrder>({
   paymentStatus: String,
   rejectionReason: String,
   collectedAt: Date,
+  paymentEpoch: Number,
+  sandboxPaidAt: Date,
 }, { versionKey: false });
 orderSchema.index({ accountId: 1, checkoutId: 1 }, { unique: true });
 orderSchema.index({ accountId: 1, createdAt: -1 });
@@ -135,6 +143,10 @@ const pickupErrorHandler: ErrorRequestHandler = (error, req, res, next) => {
     return;
   }
   if (error instanceof InventoryError) { res.status(error.code === 'invalid' ? 422 : 409).json({ message: error.message }); return; }
+  if (error instanceof SandboxGatewayError) {
+    res.status(error.status).json({ message: error.message, code: 'sandbox-unavailable' });
+    return;
+  }
   handleServiceError(error, req, res, next);
 };
 
@@ -143,7 +155,7 @@ const defaultWeek = (): DaySchedule[] => Array.from({ length: 7 }, (_, day) => (
 }));
 const productFields = 'brand generic strength form packageLabel sellingUnit active ownerPharmacyId prescriptionRequired';
 /** Internal identifiers stay on the server; everything else in an order is shown to its patient and pharmacy. */
-const orderProjection = '-checkoutId -checkoutFingerprint -accountId -statusHistory.by -items.batchAllocations -items.legacyUnbatchedUnits';
+const orderProjection = '-checkoutId -checkoutFingerprint -accountId -statusHistory.by -items.batchAllocations -items.legacyUnbatchedUnits -paymentEpoch';
 const publicOrder = <T extends Partial<PickupOrder>>(order: T) => ({ ...order, revision: order.revision ?? 0, paymentStatus: order.paymentStatus ?? 'unpaid' });
 
 type StoredBalance = Offer & { _id: Types.ObjectId };
@@ -217,6 +229,7 @@ export async function createPickupStore(db: Connection, models: InventoryModels,
   }
 
   const Payments = await createPaymentStore(db);
+  const SandboxAttempts = await createSandboxAttemptStore(db);
 
   /**
    * F10: one lifecycle step for one order, in one transaction. Checks who may make the step and whether the order
@@ -265,7 +278,10 @@ export async function createPickupStore(db: Connection, models: InventoryModels,
             throw new PickupError(409, 'A medicine is no longer active. Reject this order instead.');
           line.prescriptionRequired = !!(line.prescriptionRequired || product.prescriptionRequired);
         }
-        const problem = handoverProblem(order, request.handover!);
+        // F09: an order with a verified sandbox test payment is handed over without taking money at the counter.
+        const sandboxPaid = order.paymentStatus === 'sandbox-test-paid';
+        if (sandboxPaid && payment) throw new PickupError(422, 'This order has a shurjoPay Sandbox test payment. Do not record a counter payment for it.');
+        const problem = handoverProblem(order, request.handover!, !sandboxPaid);
         if (problem) throw new PickupError(422, problem);
       }
 
@@ -335,7 +351,7 @@ export async function createPickupStore(db: Connection, models: InventoryModels,
     return membership && verified ? [`pharmacy:${membership.pharmacyId}`] : [];
   }
 
-  return { Settings, Carts, Orders, Payments, participatingPharmacy, liveOffers, transitionOrder, orderRooms, store, models, db };
+  return { Settings, Carts, Orders, Payments, SandboxAttempts, participatingPharmacy, liveOffers, transitionOrder, orderRooms, store, models, db };
 }
 type PickupStore = Awaited<ReturnType<typeof createPickupStore>>;
 
@@ -794,7 +810,8 @@ function patientOrder(order: PickupOrder) {
   return { ...rest, statusHistory: statusHistory.map(({ by: _actor, ...entry }) => entry), items: items.map(({ batchAllocations: _batches, legacyUnbatchedUnits: _legacy, ...line }) => line) };
 }
 
-export function createPickupOrderRouter({ Orders, store, transitionOrder }: PickupStore) {
+export function createPickupOrderRouter(pickup: PickupStore, sandbox: SandboxGateway | null = null) {
+  const { Orders, store, transitionOrder } = pickup;
   const router = writeProtectedRouter();
   router.use(patientOnly(store));
 
@@ -823,6 +840,138 @@ export function createPickupOrderRouter({ Orders, store, transitionOrder }: Pick
       reference: reference.data, transition: 'cancel', actor: 'patient', actorId: accountId, scope: { accountId }, revision: body.data.revision,
     });
     res.json({ order });
+  });
+
+  // F09: shurjoPay Sandbox test payment. No real money moves; the result is shown everywhere as a test payment.
+  const limited = (limit: number) => rateLimit({
+    windowMs: 15 * 60_000, limit, standardHeaders: 'draft-8', legacyHeaders: false,
+    message: { message: 'Too many test payment attempts. Wait a few minutes and try again.' },
+  });
+  const gateway = () => {
+    if (!sandbox) throw new PickupError(503, 'Sandbox test payments are not set up on this server.', { code: 'sandbox-off' });
+    return sandbox;
+  };
+  const payable = (order: Pick<PickupOrder, 'status' | 'paymentStatus'>) =>
+    activeStatuses.includes(order.status) && (order.paymentStatus ?? 'unpaid') === 'unpaid';
+  const testPaymentInput = z.strictObject({ phone: bangladeshMobile });
+
+  router.post('/:reference/sandbox-payments', limited(10), async (req, res) => {
+    const reference = orderReference.safeParse(req.params.reference);
+    const body = testPaymentInput.safeParse(req.body);
+    if (!reference.success) throw new PickupError(404, 'Order not found.');
+    if (!body.success) throw new PickupError(400, 'Enter a Bangladeshi mobile number, for example 01712345678.');
+    const { accountId } = res.locals.patient;
+    const client = gateway();
+    const now = new Date();
+    // Serialize creation against other attempts, cancellation and collection; only one active attempt per order.
+    const outcome = await pickup.db.transaction(async session => {
+      const order = await Orders.findOne({ reference: reference.data, accountId }).session(session).lean();
+      if (!order) throw new PickupError(404, 'Order not found.');
+      if (!payable(order)) throw new PickupError(409, 'This order is closed or already paid, so it cannot take a test payment.', { code: 'order-state' });
+      const existing = await pickup.SandboxAttempts.findOne({ orderReference: order.reference, accountId, active: true }).session(session).lean();
+      if (existing && existing.status !== 'started' && existing.checkoutUrl && isSandboxCheckoutUrl(existing.checkoutUrl)) return { existing };
+      if (existing && now.getTime() - existing.updatedAt.getTime() < 120_000)
+        throw new PickupError(409, 'A test payment is already starting. Wait and check My orders.');
+      if (existing) await pickup.SandboxAttempts.updateOne({ _id: existing._id, status: 'started' }, { $set: { active: false, status: 'error', updatedAt: now } }, { session });
+      // Write the order even though its public revision is unchanged.
+      await Orders.updateOne({ _id: order._id }, { $inc: { paymentEpoch: 1 } }, { session });
+      const customerOrderId = order.reference.replace('-', '') + randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+      const [attempt] = await pickup.SandboxAttempts.create([{
+        customerOrderId, orderReference: order.reference, pharmacyId: order.pharmacyId, accountId, environment: 'sandbox',
+        amountPoisha: order.totalPoisha, currency: 'BDT', status: 'started', active: true, createdAt: now, updatedAt: now,
+      }], { session });
+      return { attempt, order };
+    });
+    if ('existing' in outcome && outcome.existing) {
+      res.json({ checkoutUrl: outcome.existing.checkoutUrl, environment: 'sandbox', reused: true });
+      return;
+    }
+    const { attempt, order } = outcome;
+    if (!attempt || !order) throw new PickupError(409, 'Test payment changed. Reload My orders.');
+    try {
+      const returnUrl = `${appOrigin()}/orders/payment-return`;
+      const started = await client.initiate({
+        customerOrderId: attempt.customerOrderId, amountPoisha: order.totalPoisha, returnUrl, cancelUrl: returnUrl,
+        ...(req.ip && { clientIp: req.ip }),
+        // Only synthetic customer details are used in the test gateway. Do not send the patient's account or clinic address.
+        customer: { name: 'Sheba Care Sandbox', email: `sandbox+${attempt.customerOrderId.toLowerCase()}@example.test`,
+          phone: body.data.phone, address: 'Sandbox test address', city: 'Dhaka' },
+      });
+      if (!isSandboxCheckoutUrl(started.checkoutUrl)) throw new SandboxGatewayError(502, 'Unexpected sandbox checkout address.');
+      const saved = await pickup.SandboxAttempts.updateOne({ _id: attempt._id, status: 'started', active: true },
+        { $set: { status: 'initiated', spOrderId: started.spOrderId, checkoutUrl: started.checkoutUrl, updatedAt: new Date() } });
+      if (!saved.matchedCount) throw new PickupError(409, 'The test attempt changed. Check My orders.');
+      const fresh = await Orders.findOne({ _id: order._id }).lean();
+      if (!fresh || !payable(fresh)) throw new PickupError(409, 'The order closed while test checkout was starting. No real money was taken.');
+      res.status(201).json({ checkoutUrl: started.checkoutUrl, environment: 'sandbox' });
+    } catch (error) {
+      await pickup.SandboxAttempts.updateOne({ _id: attempt._id, status: 'started' },
+        { $set: { status: 'error', active: false, updatedAt: new Date() } });
+      throw error;
+    }
+  });
+
+  router.get('/:reference/sandbox-payments', async (req, res) => {
+    const reference = orderReference.safeParse(req.params.reference);
+    const { accountId } = res.locals.patient;
+    if (!reference.success || !await Orders.exists({ reference: reference.data, accountId })) throw new PickupError(404, 'Order not found.');
+    const attempts = await pickup.SandboxAttempts.find({ orderReference: reference.data, accountId }).sort({ createdAt: -1 }).limit(20).lean();
+    const attempt = attempts.find(row => row.active);
+    res.json({ enabled: Boolean(sandbox), attempt: attempt ? { status: attempt.status, orderId: attempt.spOrderId } : null,
+      history: attempts.map(row => ({ status: row.status, createdAt: row.createdAt, updatedAt: row.updatedAt, appliedToOrder: row.appliedToOrder === true })) });
+  });
+
+  const verifyInput = z.strictObject({ orderId: spOrderIdSchema });
+  const sandboxMessages = {
+    paid: 'Test payment verified. No real money was taken.',
+    failed: 'The test payment was declined. You can try again or pay at the pharmacy.',
+    cancelled: 'The test payment was cancelled. You can try again or pay at the pharmacy.',
+    unverified: 'shurjoPay has not confirmed this test payment yet. Check again in a moment.',
+  } as const;
+
+  // The patient's browser returns here from shurjoPay with its order id. The server asks shurjoPay directly; the
+  // browser's word is never taken as proof. Asking again for a settled attempt returns the same answer.
+  router.post('/sandbox-payments/verify', limited(30), async (req, res) => {
+    const body = verifyInput.safeParse(req.body);
+    if (!body.success) throw new PickupError(400, 'This payment link is incomplete. Open My orders to check the order.');
+    const { accountId } = res.locals.patient;
+    const attempt = await pickup.SandboxAttempts.findOne({ spOrderId: body.data.orderId, accountId }).lean();
+    if (!attempt) throw new PickupError(404, 'We could not find this test payment for your account.');
+    const settled = (record: typeof attempt) => {
+      const result = record.status === 'verified' ? 'paid' : record.status === 'failed' ? 'failed' : record.status === 'cancelled' ? 'cancelled' : 'unverified';
+      return res.json({ result, reference: record.orderReference, environment: 'sandbox', appliedToOrder: record.appliedToOrder === true,
+        message: result === 'paid' && !record.appliedToOrder
+          ? 'The sandbox verified this attempt, but it was not applied because the order was closed or already paid. No real money was taken.'
+          : sandboxMessages[result] });
+    };
+    if (['verified', 'failed', 'cancelled'].includes(attempt.status)) return settled(attempt);
+    if (attempt.status !== 'initiated' && attempt.status !== 'unverified') throw new PickupError(409, 'This test payment did not start. Start a new one from My orders.');
+    const outcome = judgeVerification(await gateway().verify(body.data.orderId), {
+      amountPoisha: attempt.amountPoisha, customerOrderId: attempt.customerOrderId, spOrderId: body.data.orderId,
+    });
+    const now = new Date();
+    // The attempt and order are settled together; concurrent verifications cannot overwrite the winning result.
+    const recorded = await pickup.db.transaction(async session => {
+      const current = await pickup.SandboxAttempts.findById(attempt._id).session(session).lean();
+      if (!current) throw new PickupError(404, 'Test payment not found.');
+      if (!['initiated', 'unverified'].includes(current.status)) return current;
+      let appliedToOrder = false;
+      if (outcome.result === 'paid') {
+        const order = await Orders.findOne({ reference: current.orderReference, accountId, pharmacyId: current.pharmacyId }).session(session).lean();
+        if (order && payable(order) && order.totalPoisha === current.amountPoisha && current.currency === 'BDT' && current.environment === 'sandbox') {
+          const paid = await Orders.updateOne({ _id: order._id }, { $set: { paymentStatus: 'sandbox-test-paid', sandboxPaidAt: now,
+            revision: (order.revision ?? 0) + 1 } }, { session });
+          if (!paid.matchedCount) throw new PickupError(409, 'This order changed. Check the test payment again.');
+          appliedToOrder = true;
+        }
+      }
+      const status: SandboxAttemptStatus = outcome.result === 'paid' ? 'verified' : outcome.result;
+      const details = { ...(outcome.spCode && { spCode: outcome.spCode }), ...(outcome.bankTrxId && { bankTrxId: outcome.bankTrxId }),
+        status, active: status === 'unverified', appliedToOrder, updatedAt: now, ...(status === 'verified' && { verifiedAt: now }) };
+      await pickup.SandboxAttempts.updateOne({ _id: current._id }, { $set: details, ...(status !== 'unverified' && { $unset: { checkoutUrl: 1 } }) }, { session });
+      return { ...current, ...details };
+    });
+    return settled(recorded);
   });
 
   router.use(pickupErrorHandler);
