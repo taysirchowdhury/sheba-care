@@ -164,10 +164,10 @@ function App() {
             : path === '/' || medicinePage || discoveryPage || availabilityDoctorId || pickupPage ? <a className="button" href="/login">Sign in <span className="care-arrow" aria-hidden="true" /></a> : null)}
         </div>
       </div>
-      {import.meta.env.VITE_SHEBA_BACKEND_ORIGIN && <aside className="coursework-notice" role="note"><strong>Demo environment.</strong> Sample listings only. Not for healthcare decisions or real payments. Do not enter personal medical information.</aside>}
     </header>
     {publicPage && !target && <SessionConnectionNotice pending={loading && !data} error={error} retry={refresh} />}
     <RouteBoundary><Suspense fallback={<PageLoading />}>{knownPage ? content : <PageNotFound />}</Suspense></RouteBoundary>
+    {import.meta.env.VITE_SHEBA_BACKEND_ORIGIN && !isCareHome && !account && <footer className="coursework-notice">Academic prototype. Fictional listings only; not for healthcare decisions or real payments. Use test data only.</footer>}
     {data && !target && !wrongPortal && !error && knownPage && account?.role === 'patient' &&
       <RouteBoundary ancillary><Suspense fallback={null}><AssistantWidget key={account.email} /></Suspense></RouteBoundary>}
   </div>;
