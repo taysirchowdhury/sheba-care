@@ -1,22 +1,10 @@
-import { PatientQueue } from './ClinicQueue';
-import { ComparisonPage, SavedComparisons } from './ComparisonPage';
-import { useEffect } from 'react';
-import { CareHome } from './CareHome';
-import { CareDirectory } from './CareDirectory';
-import { AppointmentsPage } from './AppointmentPages';
-import { DoctorAvailability } from './ConsultationSchedule';
-import { DoctorDiscovery } from './DoctorDiscovery';
-import { ThemeSwitch } from './ThemeSwitch';
-import { AssistantWidget } from './AssistantWidget';
+import { lazy, Suspense, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AccountsPage, PatientAccount, ProviderHome, PortalMismatch } from './PatientAccount';
-import { AdminReview } from './AdminReview';
-import { MedicineOffers } from './MedicineOffers';
-import { InventoryWorkspace } from './InventoryWorkspace';
-import { MedicineCatalog, MedicineDetails } from './MedicineCatalog';
-import { CatalogAdmin } from './CatalogAdmin';
-import { CartPage, MyOrders, PaymentReturn, PharmacyFinder, PharmacyPage } from './PickupPages';
+import { CareHome } from './CareHome';
+import { ThemeSwitch } from './ThemeSwitch';
+import { PageLoading, RouteBoundary, SessionConnectionNotice } from './LoadingState';
 import { portalHome, patientBookingReturn, useResource, type Account, type Role } from './client';
+
 import './styles.css';
 import './clinical-palette.css';
 import './assistant-workspace.css';
@@ -26,6 +14,32 @@ import './appointments.css';
 import './batches.css';
 import './comparison.css';
 import './clinic-queue.css';
+
+// Keep the public landing page in the initial bundle; load feature workspaces on demand.
+const PatientQueue = lazy(() => import('./ClinicQueue').then(m => ({ default: m.PatientQueue })));
+const ComparisonPage = lazy(() => import('./ComparisonPage').then(m => ({ default: m.ComparisonPage })));
+const SavedComparisons = lazy(() => import('./ComparisonPage').then(m => ({ default: m.SavedComparisons })));
+const CareDirectory = lazy(() => import('./CareDirectory').then(m => ({ default: m.CareDirectory })));
+const AppointmentsPage = lazy(() => import('./AppointmentPages').then(m => ({ default: m.AppointmentsPage })));
+const DoctorAvailability = lazy(() => import('./ConsultationSchedule').then(m => ({ default: m.DoctorAvailability })));
+const DoctorDiscovery = lazy(() => import('./DoctorDiscovery').then(m => ({ default: m.DoctorDiscovery })));
+const AssistantWidget = lazy(() => import('./AssistantWidget').then(m => ({ default: m.AssistantWidget })));
+const AccountsPage = lazy(() => import('./PatientAccount').then(m => ({ default: m.AccountsPage })));
+const PatientAccount = lazy(() => import('./PatientAccount').then(m => ({ default: m.PatientAccount })));
+const ProviderHome = lazy(() => import('./PatientAccount').then(m => ({ default: m.ProviderHome })));
+const PortalMismatch = lazy(() => import('./PatientAccount').then(m => ({ default: m.PortalMismatch })));
+const AdminReview = lazy(() => import('./AdminReview').then(m => ({ default: m.AdminReview })));
+const MedicineOffers = lazy(() => import('./MedicineOffers').then(m => ({ default: m.MedicineOffers })));
+const InventoryWorkspace = lazy(() => import('./InventoryWorkspace').then(m => ({ default: m.InventoryWorkspace })));
+const MedicineCatalog = lazy(() => import('./MedicineCatalog').then(m => ({ default: m.MedicineCatalog })));
+const MedicineDetails = lazy(() => import('./MedicineCatalog').then(m => ({ default: m.MedicineDetails })));
+const CatalogAdmin = lazy(() => import('./CatalogAdmin').then(m => ({ default: m.CatalogAdmin })));
+const CartPage = lazy(() => import('./PickupPages').then(m => ({ default: m.CartPage })));
+const MyOrders = lazy(() => import('./PickupPages').then(m => ({ default: m.MyOrders })));
+const PaymentReturn = lazy(() => import('./PickupPages').then(m => ({ default: m.PaymentReturn })));
+const PharmacyFinder = lazy(() => import('./PickupPages').then(m => ({ default: m.PharmacyFinder })));
+const PharmacyPage = lazy(() => import('./PickupPages').then(m => ({ default: m.PharmacyPage })));
+
 
 function PageNotFound() {
   return <main id="main-content" className="content-narrow">
@@ -56,10 +70,12 @@ const pharmacyId = path.match(/^\/pharmacies\/([a-zA-Z0-9-]{1,100})$/)?.[1];
 const patientPickup = path === '/cart' || path === '/orders' || path === '/orders/payment-return';
 const pickupPage = path === '/pharmacy-pickup' || Boolean(pharmacyId) || patientPickup;
 const medicinePage = path === '/medicine-offers' || path === '/medicines' || Boolean(medicineId || comparisonId);
+const publicPage = path === '/' || Boolean(discoveryPage || availabilityDoctorId || medicinePage || (pickupPage && !patientPickup));
+const sessionTimeoutMs = 90_000; // Allow a sleeping free host to wake, then offer a retry.
 const knownPage = ['/', '/signup', '/login', '/home', '/account', '/medicine-offers', '/doctors', '/pharmacies'].includes(path) || entrance || applicant || pharmacyView || doctorPractice || doctorSchedule || doctorAppointments || doctorQueue || availabilityDoctorId || medicinePage || adminCatalog || pickupPage || patientAppointments || patientQueue || savedComparisons;
 
 function App() {
-  const { data, error, loading, refresh } = useResource<{ account: Account | null }>('/auth/session', true);
+  const { data, error, loading, refresh } = useResource<{ account: Account | null }>('/auth/session', true, sessionTimeoutMs);
   const account = data?.account ?? null;
   const home = account ? portalHome[account.role] : '/';
   const requestedRole: Role | undefined = patientPickup || patientAppointments || patientQueue || savedComparisons || path === '/home' || path === '/account' || path === '/login' || path === '/signup' ? 'patient'
@@ -92,13 +108,13 @@ function App() {
   useEffect(() => { document.title = `${title} · Sheba-Care`; }, [title]);
 
   const skip = <a className="skip-link" href="#main-content">Skip to content</a>;
-  if (pharmacyWorkspace && !target && !wrongPortal) return <>{skip}<InventoryWorkspace account={account} view={pharmacyView ?? 'inventory'} /></>;
+  if (pharmacyWorkspace && !target && !wrongPortal && !error) return <>{skip}<RouteBoundary><Suspense fallback={<PageLoading />}><InventoryWorkspace account={account} view={pharmacyView ?? 'inventory'} /></Suspense></RouteBoundary></>;
 
   if (data && !target && !wrongPortal && !error && account?.role === 'admin' && (entrance === 'admin' || adminCatalog)) {
-    return <>{skip}{adminCatalog ? <CatalogAdmin account={account} /> : <AdminReview account={account} />}</>;
+    return <>{skip}<RouteBoundary><Suspense fallback={<PageLoading />}>{adminCatalog ? <CatalogAdmin account={account} /> : <AdminReview account={account} />}</Suspense></RouteBoundary></>;
   }
   if (data && !target && !wrongPortal && !error && account && (entrance === 'doctor' || doctorPractice || doctorSchedule || doctorAppointments || doctorQueue || entrance === 'pharmacy' || pharmacyView)) {
-    return <>{skip}<ProviderHome account={account} refresh={refresh} viewPractice={doctorPractice} viewSchedule={doctorSchedule} viewAppointments={doctorAppointments} viewQueue={doctorQueue} /></>;
+    return <>{skip}<RouteBoundary><Suspense fallback={<PageLoading />}><ProviderHome account={account} refresh={refresh} viewPractice={doctorPractice} viewSchedule={doctorSchedule} viewAppointments={doctorAppointments} viewQueue={doctorQueue} /></Suspense></RouteBoundary></>;
   }
 
   const content = path === '/medicine-offers' ? <MedicineOffers />
@@ -110,8 +126,11 @@ function App() {
     : availabilityDoctorId ? <DoctorAvailability doctorId={availabilityDoctorId} account={account} sessionReady={Boolean(data) && !error} />
     : discoveryPage === 'doctor' ? <DoctorDiscovery />
     : discoveryPage === 'pharmacy' ? <CareDirectory role="pharmacy" />
+    // The anonymous landing page contains no account or private data. A resolved
+    // signed-in session still follows the original role-specific redirect.
+    : path === '/' && !target ? <CareHome />
     : target || loading && !data
-    ? <main id="main-content" className="content-narrow"><p role="status">Loading…</p></main>
+    ? <PageLoading message={target ? 'Opening your page…' : 'Connecting securely to Sheba-Care…'} />
     : error ? <main id="main-content" className="content-narrow">
       <p role="alert">{error}</p><button className="button mt-4" onClick={refresh}>Try again</button>
     </main>
@@ -141,14 +160,16 @@ function App() {
         <div className="site-account">
           <ThemeSwitch />
           {account?.role === 'patient' && !wrongPortal && <a className="button secondary care-cart-link" href="/cart" aria-label="Cart" aria-current={path === '/cart' ? 'page' : undefined}><svg className="care-cart-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h3l2.4 12h12.5l2-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="19" cy="20" r="1"/></svg><span>Cart</span></a>}
-          {data && !target && !wrongPortal && (account
+          {data && !error && !target && !wrongPortal && (account
             ? (account.role === 'patient' ? path !== '/account' : path !== home) && <a className="button secondary care-account-link" aria-label={account.role === 'patient' ? 'My account' : 'My workspace'} href={account.role === 'patient' ? '/account' : home}><svg className="care-account-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a7 7 0 0 1 7-7h2a7 7 0 0 1 7 7v2"/></svg><span>{account.role === 'patient' ? 'My account' : 'My workspace'}</span> <span className="care-arrow" aria-hidden="true" /></a>
             : path === '/' || medicinePage || discoveryPage || availabilityDoctorId || pickupPage ? <a className="button" href="/login">Sign in <span className="care-arrow" aria-hidden="true" /></a> : null)}
         </div>
       </div>
     </header>
-    {knownPage ? content : <PageNotFound />}
-    {data && !target && !wrongPortal && !error && knownPage && account?.role === 'patient' && <AssistantWidget key={account.email} />}
+    {publicPage && !target && <SessionConnectionNotice pending={loading && !data} error={error} retry={refresh} />}
+    <RouteBoundary><Suspense fallback={<PageLoading />}>{knownPage ? content : <PageNotFound />}</Suspense></RouteBoundary>
+    {data && !target && !wrongPortal && !error && knownPage && account?.role === 'patient' &&
+      <RouteBoundary ancillary><Suspense fallback={null}><AssistantWidget key={account.email} /></Suspense></RouteBoundary>}
   </div>;
 }
 

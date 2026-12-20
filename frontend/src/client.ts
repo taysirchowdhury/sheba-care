@@ -53,7 +53,7 @@ export function messageFor(error: unknown) {
   return error instanceof RequestError ? error.message : defaultMessage;
 }
 
-export function useResource<T>(path: string, anonymous = false) {
+export function useResource<T>(path: string, anonymous = false, timeoutMs?: number) {
   const [state, setState] = useState<{ data: T | null; error: string; loading: boolean }>({
     data: null, error: '', loading: true,
   });
@@ -63,14 +63,20 @@ export function useResource<T>(path: string, anonymous = false) {
   useEffect(() => {
     const controller = new AbortController();
     setState(previous => ({ ...previous, error: '', loading: true }));
+    // Optional read-only request deadline. Never retry a write or infer a guest
+    // session from a timeout; preserve the error until the user retries.
+    const timer = timeoutMs === undefined ? undefined : window.setTimeout(() => {
+      controller.abort();
+      setState(previous => ({ ...previous, error: 'The server is taking longer than expected. Please try again.', loading: false }));
+    }, timeoutMs);
     request<T>(path, { signal: controller.signal, anonymous }).then(
       data => { if (!controller.signal.aborted) setState({ data, error: '', loading: false }); },
       error => {
         if (!controller.signal.aborted) setState(previous => ({ ...previous, error: messageFor(error), loading: false }));
       },
-    );
-    return () => controller.abort();
-  }, [path, anonymous, revision]);
+    ).finally(() => window.clearTimeout(timer));
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [path, anonymous, revision, timeoutMs]);
 
   return { ...state, refresh };
 }
