@@ -73,6 +73,7 @@ export function AccountsPage({ mode, role = 'patient' }: { mode: 'signup' | 'log
         <h1 id="account-title">{title}</h1>
         {applying && <p>Sheba-Care reviews your application before enabling your workspace.</p>}
         {!signup && role !== 'patient' && <p>Use your {role === 'admin' ? 'administrator' : role === 'pharmacy' ? 'pharmacy operator' : 'doctor'} account to continue.</p>}
+        {import.meta.env.VITE_SHEBA_BACKEND_ORIGIN && <p className="field-hint">Use test account details only.</p>}
         <form className={`auth-form ${applying ? 'auth-provider-form' : ''}`} onSubmit={submit} aria-busy={busy}>
           {signup && <label>Full name
             <input name="name" autoComplete="name" required minLength={2} maxLength={80} />
