@@ -60,7 +60,7 @@ export function CareHome() {
     </section>
     <footer className="care-footer">
       <div><a className="brand" href="/"><img src="/sheba-mark.svg" alt="" width="32" height="32" />Sheba-Care</a><p>Connecting You to Care.</p></div>
-      <p className="care-footer-note">A healthcare access platform. Information on listings is not medical advice. Confirm availability with the provider.</p>
+      <p className="care-footer-note">{import.meta.env.VITE_SHEBA_BACKEND_ORIGIN ? "Academic prototype. Fictional listings only; not for healthcare decisions or real payments. Use test data only." : "A healthcare access platform. Information on listings is not medical advice. Confirm availability with the provider."}</p>
       <a className="text-link care-back-top" href="#main-content">Back to top <span aria-hidden="true">↑</span></a>
     </footer>
   </main>;
