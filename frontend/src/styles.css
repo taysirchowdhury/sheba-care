@@ -1092,12 +1092,13 @@ p { color: var(--copy); margin-top: .45rem; line-height: 1.55; }
 
 /* Public hosted demonstration: distinguish synthetic healthcare data from real services. */
 .coursework-notice {
-  padding: .5rem 1rem;
+  width: min(100%, 1536px);
+  margin: 0 auto;
+  padding: 0 clamp(16px, 3.7vw, 64px) 12px;
   text-align: center;
-  background: #f3e7d2;
-  color: #493619;
-  font-size: .825rem;
-  line-height: 1.4;
+  color: var(--copy);
+  font-size: .8125rem;
+  line-height: 1.5;
 }
 
 /* Keep the site shell usable during session checks and lazy route downloads. */
