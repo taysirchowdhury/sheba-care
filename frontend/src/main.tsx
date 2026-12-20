@@ -148,7 +148,6 @@ function App() {
     : <PageNotFound />;
 
   return <div className="site">{skip}
-    {import.meta.env.VITE_SHEBA_BACKEND_ORIGIN && <aside className="coursework-notice" role="note">University project demonstration. Listings are synthetic; do not use for healthcare decisions or real payments, or enter personal medical information.</aside>}
     <header className={`site-header ${isCareHome || discoveryPage || availabilityDoctorId || medicinePage || pickupPage || patientAppointments || patientQueue || savedComparisons || path === '/account' ? 'care-site-header' : ''}`}>
       <div className="site-bar">
         <a className="brand" href={home}><img src="/sheba-mark.svg" alt="" width="37" height="37" /><span>Sheba-Care</span></a>
@@ -165,6 +164,7 @@ function App() {
             : path === '/' || medicinePage || discoveryPage || availabilityDoctorId || pickupPage ? <a className="button" href="/login">Sign in <span className="care-arrow" aria-hidden="true" /></a> : null)}
         </div>
       </div>
+      {import.meta.env.VITE_SHEBA_BACKEND_ORIGIN && <aside className="coursework-notice" role="note"><strong>Demo environment.</strong> Sample listings only. Not for healthcare decisions or real payments. Do not enter personal medical information.</aside>}
     </header>
     {publicPage && !target && <SessionConnectionNotice pending={loading && !data} error={error} retry={refresh} />}
     <RouteBoundary><Suspense fallback={<PageLoading />}>{knownPage ? content : <PageNotFound />}</Suspense></RouteBoundary>
